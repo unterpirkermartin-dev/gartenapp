@@ -51,3 +51,51 @@ export function polygonArea(pts: LatLng[]): number {
   for (let i = 0; i < xy.length; i++) { const [x1, y1] = xy[i]; const [x2, y2] = xy[(i + 1) % xy.length]; s += x1 * y2 - x2 * y1; }
   return Math.abs(s) / 2;
 }
+
+// ---------- Frei gezeichnete Formen ----------
+type XY = [number, number];
+const toXY = (o: LatLng, p: LatLng): XY => [(p[1] - o[1]) * mLng(o[0]), (p[0] - o[0]) * M_LAT];
+const toLL = (o: LatLng, [x, y]: XY): LatLng => [o[0] + y / M_LAT, o[1] + x / mLng(o[0])];
+
+export function centroid(pts: LatLng[]): LatLng {
+  return [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
+}
+export function translate(pts: LatLng[], from: LatLng, to: LatLng): LatLng[] {
+  return pts.map((p) => [p[0] + to[0] - from[0], p[1] + to[1] - from[1]]);
+}
+/** Richtung der längsten Kante (Einheitsvektor) */
+function mainAxis(xy: XY[]): XY {
+  let best: XY = [0, 1], len = 0;
+  xy.forEach((a, i) => { const b = xy[(i + 1) % xy.length]; const d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (d > len) { len = d; best = [(b[0] - a[0]) / d, (b[1] - a[1]) / d]; } });
+  return best;
+}
+/** Ausdehnung entlang der Hauptachse (Länge) und quer dazu (Breite) in Metern */
+export function polyExtent(pts: LatLng[]): { w: number; l: number } {
+  const o = pts[0], xy = pts.map((p) => toXY(o, p)), [ax, ay] = mainAxis(xy);
+  const u = xy.map(([x, y]) => x * ax + y * ay), v = xy.map(([x, y]) => -x * ay + y * ax);
+  return { l: Math.max(...u) - Math.min(...u), w: Math.max(...v) - Math.min(...v) };
+}
+/** Polygon an einer Geraden abschneiden: behält Punkte mit u >= c (sign=1) bzw. u <= c (sign=-1) */
+function clip(poly: XY[], ax: XY, c: number, sign: number): XY[] {
+  const f = (p: XY) => sign * (p[0] * ax[0] + p[1] * ax[1] - c);
+  const out: XY[] = [];
+  poly.forEach((a, i) => {
+    const b = poly[(i + 1) % poly.length], fa = f(a), fb = f(b);
+    if (fa >= 0) out.push(a);
+    if ((fa >= 0) !== (fb >= 0)) { const t = fa / (fa - fb); out.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]); }
+  });
+  return out;
+}
+/** Freie Form entlang der längsten Kante in Streifen teilen */
+export function polyStrips(pts: LatLng[], shares: number[]): LatLng[][] {
+  const o = pts[0], xy = pts.map((p) => toXY(o, p)), ax = mainAxis(xy);
+  const u = xy.map(([x, y]) => x * ax[0] + y * ax[1]);
+  const min = Math.min(...u), span = Math.max(...u) - min, total = shares.reduce((a, b) => a + b, 0) || 1;
+  let start = min;
+  return shares.map((s) => {
+    const end = start + (s / total) * span;
+    const part = clip(clip(xy, ax, start, 1), ax, end, -1);
+    start = end;
+    return part.map((p) => toLL(o, p));
+  });
+}

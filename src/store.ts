@@ -15,6 +15,7 @@ export interface GardenObject {
   w: number;      // Breite in m (Rechteck) oder Durchmesser (rund)
   l: number;      // Länge in m (Rechteck)
   angle: number;  // Drehung in Grad
+  poly?: LatLng[]; // frei gezeichnete Form (ersetzt Rechteck)
   height?: number;
   sun?: Sun;
   plantings?: Record<string, Planting[]>; // Jahr -> Bepflanzung
@@ -91,10 +92,10 @@ export function updateObject(id: string, patch: Partial<GardenObject>) {
 export function removeObject(id: string) {
   setState((s) => ({ ...s, objects: s.objects.filter((o) => o.id !== id) }));
 }
-export function addObject(kind: ObjKind, center: LatLng): GardenObject {
+export function addObject(kind: ObjKind, center: LatLng, shape?: { poly: LatLng[]; w: number; l: number }): GardenObject {
   const k = KINDS[kind];
   const n = state.objects.filter((o) => o.kind === kind).length + 1;
-  const obj: GardenObject = { id: uid(), kind, name: `${k.label} ${n}`, center, w: k.w, l: k.l, angle: 0, height: k.height, sun: k.plantable ? 'voll' : undefined };
+  const obj: GardenObject = { id: uid(), kind, name: `${k.label} ${n}`, center, w: shape?.w ?? k.w, l: shape?.l ?? k.l, angle: 0, poly: shape?.poly, height: k.height, sun: k.plantable ? 'voll' : undefined };
   setState((s) => ({ ...s, objects: [...s.objects, obj] }));
   return obj;
 }

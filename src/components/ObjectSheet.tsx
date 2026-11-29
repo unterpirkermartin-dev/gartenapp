@@ -4,6 +4,7 @@ import { PLANTS, PLANT_BY_ID, SUN_LABEL, FEEDER_LABEL, familyColor, type Sun } f
 import { TREES, TREE_BY_ID, TREE_FORMS } from '../data/trees';
 import { monthRange } from '../data/monthly';
 import { bedPlan, checkBed, planningContext, relation, suggestFor } from '../logic/garden';
+import { polygonArea } from '../geo';
 
 interface Props { state: State; obj: GardenObject; onClose: () => void; year: number; setYear: (y: number) => void; openSuggest?: boolean }
 
@@ -121,7 +122,11 @@ export function ObjectSheet({ state, obj, onClose, year, setYear, openSuggest }:
         </>}
 
         <div className="section-title">Maße und Lage</div>
-        {k.round ? <div className="row"><Num label={k.tree ? 'Kronendurchmesser' : 'Durchmesser'} value={obj.w} onChange={(v) => set({ w: v, l: v })} />
+        {obj.poly ? <>
+          <div className="note info">Frei gezeichnete Form · ca. {Math.round(polygonArea(obj.poly) * 10) / 10} m² · {Math.round(obj.l * 10) / 10} m lang, {Math.round(obj.w * 10) / 10} m breit. Ziehe die weißen Eckpunkte auf der Karte, um die Form anzupassen.</div>
+          {obj.height !== undefined && <div className="row"><Num label="Höhe" value={obj.height} onChange={(v) => set({ height: v })} step={0.5} /></div>}
+          <button className="btn secondary" onClick={() => set({ poly: undefined, angle: 0 })}>In Rechteck mit Maßen umwandeln</button>
+        </> : k.round ? <div className="row"><Num label={k.tree ? 'Kronendurchmesser' : 'Durchmesser'} value={obj.w} onChange={(v) => set({ w: v, l: v })} />
           {obj.height !== undefined && <Num label="Höhe" value={obj.height} onChange={(v) => set({ height: v })} step={0.5} />}</div>
           : <>
             <div className="row"><Num label="Breite" value={obj.w} onChange={(v) => set({ w: v })} /><Num label="Länge" value={obj.l} onChange={(v) => set({ l: v })} />

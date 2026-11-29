@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { createBaseMap, currentLayer, LAYER_LABEL, type LayerId } from '../mapbase';
 import { KINDS, addObject, getAreas, plantingsOf, updateObject, type ObjKind, type State } from '../store';
-import { rectCorners, rectStrips } from '../geo';
+import { centroid, polyExtent, polyStrips, rectCorners, rectStrips, translate } from '../geo';
 import { PLANT_BY_ID, familyColor } from '../data/plants';
 import { STATUS_COLOR, objectStatus } from '../logic/garden';
 
@@ -24,8 +24,18 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
   const [adding, setAdding] = useState<ObjKind | null>(null);
   const [palette, setPalette] = useState(false);
   const [layerName, setLayerName] = useState<LayerId>(currentLayer());
+  const [drawMode, setDrawMode] = useState(true); // Ecken antippen statt Standardgröße
+  const [drawPts, setDrawPts] = useState<[number, number][]>([]);
+  const drawing = !!adding && drawMode && !KINDS[adding].round;
+  const drawingRef = useRef(false); drawingRef.current = drawing;
   const addingRef = useRef<ObjKind | null>(null);
   addingRef.current = adding;
+  const finishDraw = () => {
+    if (!adding || drawPts.length < 3) return;
+    const o = addObject(adding, centroid(drawPts), { poly: drawPts, ...polyExtent(drawPts) });
+    setDrawPts([]); setAdding(null); onSelect(o.id);
+  };
+  const cancelAdd = () => { setAdding(null); setDrawPts([]); };
   const selectRef = useRef(onSelect); selectRef.current = onSelect;
 
   useEffect(() => {
@@ -39,7 +49,8 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
     map.on('zoomend', () => setZoom(map.getZoom()));
     map.on('click', (e: L.LeafletMouseEvent) => {
       const k = addingRef.current;
-      if (k) { const o = addObject(k, [e.latlng.lat, e.latlng.lng]); setAdding(null); selectRef.current(o.id); }
+      if (k && drawingRef.current) setDrawPts((p) => [...p, [e.latlng.lat, e.latlng.lng]]);
+      else if (k) { const o = addObject(k, [e.latlng.lat, e.latlng.lng]); setAdding(null); selectRef.current(o.id); }
       else selectRef.current(null);
     });
     setZoom(map.getZoom());
@@ -68,6 +79,7 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
 
     const showNames = zoom >= 19;
     const detail = zoom >= 21;
+    const mpp = (156543.03 * Math.cos(((garden?.lat ?? 48) * Math.PI) / 180)) / 2 ** zoom; // Meter pro Bildpunkt
     const sorted = [...state.objects].sort((a, b) => ORDER.indexOf(b.kind) - ORDER.indexOf(a.kind));
     for (const o of sorted) {
       const k = KINDS[o.kind];
@@ -79,14 +91,20 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
         fillColor: k.fill, fillOpacity: k.tree ? 0.45 : 0.6,
         dashArray: st === 'leer' ? '6 4' : undefined
       };
-      const shape = k.round ? L.circle(o.center, { ...style, radius: o.w / 2 }) : L.polygon(rectCorners(o), style);
-      shape.on('click', (e) => { L.DomEvent.stopPropagation(e); if (!addingRef.current) selectRef.current(o.id); });
+      const shape = k.round ? L.circle(o.center, { ...style, radius: o.w / 2 }) : L.polygon(o.poly ?? rectCorners(o), style);
+      shape.on('click', (e) => {
+        L.DomEvent.stopPropagation(e);
+        if (drawingRef.current) setDrawPts((p) => [...p, [e.latlng.lat, e.latlng.lng]]);
+        else if (!addingRef.current) selectRef.current(o.id);
+      });
       shape.addTo(g);
 
       const list = plantingsOf(o, year);
       let stripsDrawn = false;
-      if (detail && k.plantable && !k.round && list.length) {
-        const strips = rectStrips(o, list.map((p) => p.share));
+      const bigEnough = Math.max(o.w, o.l) / mpp > 60; // Pflanzen erst zeigen, wenn das Beet groß genug am Bildschirm ist
+      if (bigEnough && k.plantable && !k.round && list.length) {
+        const shares = list.map((p) => p.share);
+        const strips = o.poly ? polyStrips(o.poly, shares) : rectStrips(o, shares);
         strips.forEach((poly, i) => {
           const p = PLANT_BY_ID[list[i].plant];
           const s = L.polygon(poly, { color: 'rgba(255,255,255,0.8)', weight: 1, fillColor: familyColor(p?.family ?? ''), fillOpacity: 0.75 });
@@ -103,25 +121,48 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
       }
       if (isSel) {
         const h = L.marker(o.center, { draggable: true, icon: L.divIcon({ className: 'handle', html: '✥', iconSize: [36, 36] }), keyboard: false, title: 'Verschieben' }).addTo(g);
-        h.on('dragend', () => { const ll = h.getLatLng(); updateObject(o.id, { center: [ll.lat, ll.lng] }); });
+        h.on('dragend', () => {
+          const ll = h.getLatLng(); const to: [number, number] = [ll.lat, ll.lng];
+          updateObject(o.id, { center: to, poly: o.poly ? translate(o.poly, o.center, to) : undefined });
+        });
+        o.poly?.forEach((pt, i) => {
+          const v = L.marker(pt, { draggable: true, icon: L.divIcon({ className: 'vertex', iconSize: [16, 16] }), keyboard: false, title: 'Ecke verschieben' }).addTo(g);
+          v.on('dragend', () => {
+            const ll = v.getLatLng();
+            const poly = o.poly!.map((q, j): [number, number] => (j === i ? [ll.lat, ll.lng] : q));
+            updateObject(o.id, { poly, center: centroid(poly), ...polyExtent(poly) });
+          });
+        });
       }
     }
-  }, [state, zoom, selected, year]);
+    if (drawPts.length) {
+      (drawPts.length >= 3 ? L.polygon(drawPts, { color: '#fff', weight: 3, dashArray: '6 5', fillColor: adding ? KINDS[adding].fill : '#fff', fillOpacity: 0.5, interactive: false })
+        : L.polyline(drawPts, { color: '#fff', weight: 3, dashArray: '6 5', interactive: false })).addTo(g);
+      drawPts.forEach((pt) => L.marker(pt, { icon: L.divIcon({ className: 'vertex', iconSize: [16, 16] }), interactive: false }).addTo(g));
+    }
+  }, [state, zoom, selected, year, drawPts, adding]);
 
   return (
     <div className="map-wrap">
       <div ref={el} className="map" />
       <div className="map-top">
-        {adding ? <span className="pill dark">Tippe auf die Karte, um {KINDS[adding].label} zu platzieren</span>
+        {adding ? <span className="pill dark">{drawing ? `${KINDS[adding].label}: Ecken antippen (${drawPts.length} gesetzt)` : `Tippe auf die Karte, um ${KINDS[adding].label} zu platzieren`}</span>
           : setupPct < 100 && <button className="pill" onClick={onSetup}>Einrichtung {setupPct} %</button>}
-        {adding ? <button className="pill" onClick={() => setAdding(null)}>Abbrechen</button>
+        {adding ? <button className="pill" onClick={cancelAdd}>Abbrechen</button>
           : <>
             <button className="pill" onClick={() => base.current && setLayerName(base.current.nextLayer())}>{LAYER_LABEL[layerName]} ⇄</button>
             {areaList.length > 1 && <button className="pill" aria-expanded={areaMenu} onClick={() => setAreaMenu(!areaMenu)}>Flächen ▾</button>}
             <button className="pill" aria-pressed={kat} onClick={() => { base.current?.setKataster(!kat); setKat(!kat); }}>Grenzen {kat ? 'aus' : 'ein'}</button>
           </>}
-        {!adding && zoom < 21 && state.objects.some((o) => plantingsOf(o, year).length) && <span className="pill dark small">Hineinzoomen zeigt die Pflanzen</span>}
+        {!adding && zoom < 20 && state.objects.some((o) => plantingsOf(o, year).length) && <span className="pill dark small">Hineinzoomen zeigt die Pflanzen</span>}
       </div>
+      {drawing && <div className="setup-bar" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 600 }}>
+        <p className="small muted">Tippe die Ecken nacheinander an, wie bei der Gartenfläche. Ecken lassen sich danach noch verschieben.</p>
+        <div className="row">
+          <button className="btn secondary" disabled={!drawPts.length} onClick={() => setDrawPts((p) => p.slice(0, -1))}>Rückgängig</button>
+          <button className="btn primary grow" disabled={drawPts.length < 3} onClick={finishDraw}>Fertig</button>
+        </div>
+      </div>}
       {areaMenu && <div className="card" style={{ position: 'absolute', top: 64, left: 12, zIndex: 650, padding: 6, boxShadow: '0 2px 10px rgba(0,0,0,0.25)' }}>
         {areaList.map((a) => <button key={a.id} className="linkbtn" style={{ padding: '10px 12px', color: 'var(--ink)' }} onClick={() => flyTo(a.boundary)}>{a.name}</button>)}
         <button className="linkbtn" style={{ padding: '10px 12px' }} onClick={() => flyTo(areaList.flatMap((a) => a.boundary))}>Alle Flächen zeigen</button>
@@ -138,6 +179,10 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
         <div className="grabber" />
         <div className="sheet-head"><h3 className="grow">Was möchtest du hinzufügen?</h3><button className="iconbtn" aria-label="Schließen" onClick={() => setPalette(false)}>×</button></div>
         <div className="sheet-body">
+          <div className="chips" role="group" aria-label="Art des Einzeichnens">
+            <button className="chip" aria-pressed={drawMode} onClick={() => setDrawMode(true)}>Form einzeichnen</button>
+            <button className="chip" aria-pressed={!drawMode} onClick={() => setDrawMode(false)}>Standardgröße platzieren</button>
+          </div>
           <div className="palette">
             {ORDER.map((k) => (
               <button key={k} onClick={() => { setAdding(k); setPalette(false); onSelect(null); }}>
@@ -145,7 +190,7 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
               </button>
             ))}
           </div>
-          <p className="small muted">Danach tippst du auf die Stelle in der Karte. Maße, Drehung und Höhe stellst du im Steckbrief ein.</p>
+          <p className="small muted">{drawMode ? 'Beete, Haus, Hecke und Co. zeichnest du Ecke für Ecke ein. Töpfe und Bäume setzt du mit einem Tipp, die Größe stellst du im Steckbrief ein.' : 'Danach tippst du auf die Stelle in der Karte. Maße, Drehung und Höhe stellst du im Steckbrief ein.'}</p>
         </div>
       </div>}
     </div>
