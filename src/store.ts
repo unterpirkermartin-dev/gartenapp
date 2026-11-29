@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { Sun } from './data/plants';
+import type { Horizon } from './logic/horizon';
 
 export type LatLng = [number, number];
 export type ObjKind = 'beet' | 'hochbeet' | 'topf' | 'glashaus' | 'baum' | 'strauch' | 'haus' | 'hecke' | 'kompost';
@@ -26,7 +27,7 @@ export interface GardenObject {
   log?: LogEntry[];
 }
 
-export interface Area { id: string; name: string; boundary: LatLng[] }
+export interface Area { id: string; name: string; boundary: LatLng[]; horizon?: Horizon }
 export interface Garden { lat: number; lng: number; zoom: number; address: string; boundary: LatLng[]; areas?: Area[] }
 
 /** Gartenflächen (ältere Daten hatten nur eine Grenze) */

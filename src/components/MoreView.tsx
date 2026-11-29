@@ -47,7 +47,7 @@ export function MoreView({ checklist, pct, onArea, state }: { checklist: CheckIt
 
       <div className="card small muted" style={{ lineHeight: 1.5 }}>
         <div><strong style={{ color: 'var(--ink)' }}>Über die App</strong></div>
-        <div>Luftbild: basemap.at (je nach Region einige Jahre alt). Karte und Adresssuche: © OpenStreetMap.</div>
+        <div>Luftbild: basemap.at (je nach Region einige Jahre alt). Karte und Adresssuche: © OpenStreetMap. Kataster: BEV (CC BY 4.0). Gelände: Copernicus DEM GLO-90 über Open-Meteo.</div>
         <div>Pflanzzeiten gelten für tiefere Lagen in Österreich. In höheren oder kühleren Lagen verschieben sie sich um 1–3 Wochen nach hinten.</div>
       </div>
     </div>

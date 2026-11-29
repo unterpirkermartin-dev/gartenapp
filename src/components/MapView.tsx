@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { createBaseMap, currentLayer, LAYER_LABEL, type LayerId } from '../mapbase';
-import { KINDS, addObject, getAreas, plantingsOf, rotateObject, updateObject, type ObjKind, type State } from '../store';
+import { KINDS, addObject, getAreas, getState, saveAreas, plantingsOf, rotateObject, updateObject, type ObjKind, type State } from '../store';
 import { bearing, centroid, dist, local, offset, polygonArea, scalePts, toLocal, polyExtent, polyStrips, rectCorners, rectStrips, rotatePts, translate } from '../geo';
 import { PLANT_BY_ID, familyColor } from '../data/plants';
 import { STATUS_COLOR, objectStatus } from '../logic/garden';
 import { gridImage, sunColor, sunGrid, toXY, type SunGrid } from '../logic/sun';
 import { MONTH_NAMES } from '../data/monthly';
+import { horizonSummary, loadHorizon } from '../logic/horizon';
 
 interface Props { state: State; active: boolean; selected: string | null; onSelect: (id: string | null) => void; year: number; setupPct: number; onSetup: () => void }
 
@@ -23,6 +24,7 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
   const [sunMode, setSunMode] = useState(false);
   const [sunMonth, setSunMonth] = useState(6);
   const [sunBusy, setSunBusy] = useState(false);
+  const [horizonMsg, setHorizonMsg] = useState('');
   const sunLayer = useRef<L.LayerGroup | null>(null);
   const grids = useRef<SunGrid[]>([]);
   const sunModeRef = useRef(false); sunModeRef.current = sunMode;
@@ -80,6 +82,25 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
     return () => { map.remove(); };
   }, []); // eslint-disable-line
 
+  // Geländehorizont (Berge, Hänge) einmalig je Fläche laden
+  useEffect(() => {
+    if (!sunMode || !state.garden) return;
+    const areas = getAreas(state.garden);
+    const missing = areas.filter((a) => a.boundary.length >= 3 && !a.horizon);
+    if (!missing.length) { setHorizonMsg(areas.find((a) => a.horizon) ? horizonSummary(areas.find((a) => a.horizon)!.horizon!) : ''); return; }
+    let cancelled = false;
+    setHorizonMsg('Lade Berge und Gelände rund um den Garten …');
+    (async () => {
+      try {
+        const loaded = new Map<string, Awaited<ReturnType<typeof loadHorizon>>>();
+        for (const a of missing) loaded.set(a.id, await loadHorizon(centroid(a.boundary)));
+        if (cancelled) return;
+        saveAreas(getAreas(getState().garden!).map((a) => (loaded.has(a.id) ? { ...a, horizon: loaded.get(a.id) } : a)));
+      } catch { if (!cancelled) setHorizonMsg('Gelände konnte nicht geladen werden (keine Verbindung?). Die Karte rechnet vorerst ohne Berge.'); }
+    })();
+    return () => { cancelled = true; };
+  }, [sunMode, state.garden]);
+
   // Sonnenkarte berechnen
   useEffect(() => {
     const layer = sunLayer.current; if (!layer) return;
@@ -89,7 +110,7 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
     const t = setTimeout(() => {
       for (const a of getAreas(state.garden!)) {
         if (a.boundary.length < 3) continue;
-        const gr = sunGrid(a.boundary, state.objects, sunMonth);
+        const gr = sunGrid(a.boundary, state.objects, sunMonth, a.horizon);
         grids.current.push(gr);
         const img = gridImage(gr);
         L.imageOverlay(img.url, img.bounds, { pane: 'sun', interactive: false, className: 'sun-img' }).addTo(layer);
@@ -283,7 +304,8 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
           <div className="grow" style={{ height: 12, borderRadius: 6, background: `linear-gradient(90deg, ${[0, 2, 4, 6, 9, 13].map((h) => `rgb(${sunColor(h).join(',')})`).join(',')})` }} />
           <span className="small">13 Std.</span>
         </div>
-        <p className="small muted">Unter 3 Std. schattig, 3–6 Std. Halbschatten, über 6 Std. sonnig. Tippe auf eine Stelle für den genauen Wert. Berechnet aus Sonnenstand, Höhen von Haus, Hecken und Bäumen (Laub je nach Monat), ohne Gelände und Bewölkung.</p>
+        {horizonMsg && <p className="small" style={{ fontWeight: 600 }}>⛰ {horizonMsg}</p>}
+        <p className="small muted">Unter 3 Std. schattig, 3–6 Std. Halbschatten, über 6 Std. sonnig. Tippe auf eine Stelle für den genauen Wert. Berechnet aus Sonnenstand, Bergen und Hängen in der Umgebung (Höhenmodell, ca. 90 m genau), Haus, Hecken und Bäumen (Laub je nach Monat), ohne Bewölkung.</p>
       </div>}
       {!selected && !adding && !sunMode && <>
         <div className="legend" aria-label="Legende">

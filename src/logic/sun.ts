@@ -1,6 +1,7 @@
 import * as SunCalc from 'suncalc';
 import { KINDS, type GardenObject, type LatLng } from '../store';
 import { rectCorners } from '../geo';
+import { horizonAt, type Horizon } from './horizon';
 
 // Rechnen in Metern (x = Ost, y = Nord) relativ zu einem Ursprung
 type XY = [number, number];
@@ -57,7 +58,7 @@ export function inPolygon(poly: XY[], x: number, y: number): boolean {
 }
 
 /** Sonnenstunden an jedem Punkt für einen typischen Tag (15.) des Monats */
-export function sunHours(points: XY[], casters: Caster[], origin: LatLng, month: number, year = new Date().getFullYear()): Float32Array {
+export function sunHours(points: XY[], casters: Caster[], origin: LatLng, month: number, horizon?: Horizon, year = new Date().getFullYear()): Float32Array {
   const res = new Float32Array(points.length);
   const day = new Date(year, month - 1, 15, 12);
   const times = SunCalc.getTimes(day, origin[0], origin[1]);
@@ -66,7 +67,7 @@ export function sunHours(points: XY[], casters: Caster[], origin: LatLng, month:
   for (let t = rise + (stepMin / 2) * 60000; t < set; t += stepMin * 60000) {
     const pos = SunCalc.getPosition(new Date(t), origin[0], origin[1]);
     // suncalc 2.x: Winkel in Grad, Azimut ab Norden im Uhrzeigersinn
-    if (pos.altitude < 3) continue; // knapp über dem Horizont zählt nicht
+    if (pos.altitude < Math.max(3, horizonAt(horizon, pos.azimuth))) continue; // hinter Bergen oder knapp über dem Horizont
     const bearing = (pos.azimuth * Math.PI) / 180;
     const dir: XY = [-Math.sin(bearing), -Math.cos(bearing)]; // Schatten fällt von der Sonne weg
     const k = 1 / Math.tan((pos.altitude * Math.PI) / 180);
@@ -94,7 +95,7 @@ export function sunHours(points: XY[], casters: Caster[], origin: LatLng, month:
 export interface SunGrid { origin: LatLng; x0: number; y0: number; cell: number; nx: number; ny: number; hours: Float32Array; mask: Uint8Array }
 
 /** Raster über eine Gartenfläche (max. ca. 25.000 Zellen) */
-export function sunGrid(boundary: LatLng[], objects: GardenObject[], month: number): SunGrid {
+export function sunGrid(boundary: LatLng[], objects: GardenObject[], month: number, horizon?: Horizon): SunGrid {
   const origin = boundary[0];
   const poly = boundary.map((p) => toXY(origin, p));
   const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
@@ -107,14 +108,14 @@ export function sunGrid(boundary: LatLng[], objects: GardenObject[], month: numb
     if (inPolygon(poly, x, y)) { mask[j * nx + i] = 1; pts.push([x, y]); idx.push(j * nx + i); }
   }
   const casters = buildCasters(objects, origin);
-  const res = sunHours(pts, casters, origin, month);
+  const res = sunHours(pts, casters, origin, month, horizon);
   const hours = new Float32Array(nx * ny);
   idx.forEach((k, n) => { hours[k] = res[n]; });
   return { origin, x0, y0, cell, nx, ny, hours, mask };
 }
 
 /** Durchschnittliche Sonnenstunden eines Beets in der Hauptsaison (Mai–August) */
-export function bedSunHours(obj: GardenObject, objects: GardenObject[], months = [5, 6, 7, 8]): number {
+export function bedSunHours(obj: GardenObject, objects: GardenObject[], horizon?: Horizon, months = [5, 6, 7, 8]): number {
   const origin = obj.center;
   const outline = (obj.poly ?? rectCorners(obj)).map((p) => toXY(origin, p));
   const xs = outline.map((p) => p[0]), ys = outline.map((p) => p[1]);
@@ -124,7 +125,7 @@ export function bedSunHours(obj: GardenObject, objects: GardenObject[], months =
   if (!pts.length) pts.push([0, 0]);
   const casters = buildCasters(objects, origin, obj.id);
   let sum = 0;
-  for (const m of months) sum += sunHours(pts, casters, origin, m).reduce((a, b) => a + b, 0) / pts.length;
+  for (const m of months) sum += sunHours(pts, casters, origin, m, horizon).reduce((a, b) => a + b, 0) / pts.length;
   return sum / months.length;
 }
 
