@@ -1,9 +1,27 @@
 import { PLANTS, PLANT_BY_ID, type Plant } from '../data/plants';
 import { TREE_BY_ID } from '../data/trees';
 import { MONTHLY, MONTH_NAMES, monthRange } from '../data/monthly';
-import { KINDS, plantingsOf, type GardenObject, type State } from '../store';
+import { KINDS, plantingsOf, type GardenObject, type Planting, type State } from '../store';
 import { gapBetween } from '../geo';
 import { effectiveSun } from './sun';
+
+// ---------- Zeiträume ----------
+export interface Period { from: number; to: number }
+/** Wann steht die Pflanze im Beet? Eigene Angabe oder aus Saat-, Pflanz- und Erntezeiten */
+export function periodOf(pl: Planting): Period {
+  const p = PLANT_BY_ID[pl.plant];
+  if (!p || p.perennial) return { from: pl.from ?? 1, to: pl.to ?? 12 };
+  const starts = [...(p.sow ?? []), ...(p.plant ?? [])];
+  const from = pl.from ?? (starts.length ? Math.min(...starts) : 1);
+  const after = p.harvest.filter((m) => m >= from);
+  const to = pl.to ?? (after.length ? Math.max(...after) : 12);
+  return { from, to: Math.max(from, to) };
+}
+export const overlaps = (a: Period, b: Period) => a.from <= b.to && b.from <= a.to;
+/** Pflanzen, die in einem Monat im Beet stehen */
+export const activeIn = (list: Planting[], month: number) => list.filter((p) => { const r = periodOf(p); return month >= r.from && month <= r.to; });
+/** Bezugsmonat für die Kartenansicht: im laufenden Jahr der aktuelle Monat, sonst der Hochsommer */
+export const refMonth = (year: number, now = new Date()) => (year === now.getFullYear() ? now.getMonth() + 1 : 7);
 
 // ---------- Mischkultur ----------
 export type Rel = 'good' | 'bad' | null;
@@ -23,17 +41,19 @@ export function neighbours(state: State, obj: GardenObject, maxGap = 1.5): Garde
 export interface Conflict { a: string; b: string; rel: Rel; where: string }
 /** Beziehungen innerhalb eines Beets und zu Nachbarbeeten */
 export function checkBed(state: State, obj: GardenObject, year: number): Conflict[] {
-  const own = plantingsOf(obj, year).map((p) => p.plant);
+  const ownP = plantingsOf(obj, year);
   const out: Conflict[] = [];
-  for (let i = 0; i < own.length; i++)
-    for (let j = i + 1; j < own.length; j++) {
-      const rel = relation(own[i], own[j]);
-      if (rel) out.push({ a: own[i], b: own[j], rel, where: 'im Beet' });
+  for (let i = 0; i < ownP.length; i++)
+    for (let j = i + 1; j < ownP.length; j++) {
+      if (!overlaps(periodOf(ownP[i]), periodOf(ownP[j]))) continue; // nacheinander im Beet: keine Nachbarn
+      const rel = relation(ownP[i].plant, ownP[j].plant);
+      if (rel) out.push({ a: ownP[i].plant, b: ownP[j].plant, rel, where: 'im Beet' });
     }
   for (const n of neighbours(state, obj)) {
-    for (const p of own) for (const q of plantingsOf(n, year).map((x) => x.plant)) {
-      const rel = relation(p, q);
-      if (rel) out.push({ a: p, b: q, rel, where: n.name });
+    for (const p of ownP) for (const q of plantingsOf(n, year)) {
+      if (!overlaps(periodOf(p), periodOf(q))) continue;
+      const rel = relation(p.plant, q.plant);
+      if (rel) out.push({ a: p.plant, b: q.plant, rel, where: n.name });
     }
   }
   return out;
@@ -64,13 +84,17 @@ export function timingText(p: Plant): string {
   return parts.join(' · ');
 }
 
-export function suggestFor(state: State, obj: GardenObject, ctx = planningContext()): Suggestion[] {
-  const { year, window } = ctx;
+export function suggestFor(state: State, obj: GardenObject, ctx = planningContext(), after?: number): Suggestion[] {
+  const { year } = ctx;
+  // Nachkultur: nur Pflanzen, die ab dem freien Monat gesät oder gepflanzt werden können
+  const window = after ? [after, after + 1].filter((m) => m <= 12) : ctx.window;
   const sun = effectiveSun(state, obj).sun;
   const isPot = !!KINDS[obj.kind].container;
   const prev = plantingsOf(obj, year - 1).map((p) => PLANT_BY_ID[p.plant]).filter(Boolean);
   const prev2 = plantingsOf(obj, year - 2).map((p) => PLANT_BY_ID[p.plant]).filter(Boolean);
-  const own = plantingsOf(obj, year).map((p) => p.plant);
+  const ownAll = plantingsOf(obj, year);
+  // Für die Nachbarschaft zählen nur Pflanzen, die gleichzeitig im Beet stehen
+  const own = ownAll.filter((q) => !after || periodOf(q).to >= after).map((p) => p.plant);
   const nb = neighbours(state, obj).flatMap((n) => plantingsOf(n, year).map((p) => ({ plant: p.plant, bed: n.name })));
   const prevStark = prev.some((p) => p.feeder === 'stark');
   // Was steht in diesem Jahr schon in anderen Beeten? Für mehr Abwechslung leicht abwerten
@@ -79,7 +103,8 @@ export function suggestFor(state: State, obj: GardenObject, ctx = planningContex
   const out: Suggestion[] = [];
 
   for (const p of PLANTS) {
-    if (own.includes(p.id)) continue;
+    if (ownAll.some((q) => q.plant === p.id && (!after || periodOf(q).to >= after))) continue;
+    if (after && p.perennial) continue;
     if (state.prefs.dislikes.includes(p.id)) continue;
     if (isPot && !p.pot) continue;
     if (!p.sun.includes(sun)) continue;
@@ -194,10 +219,15 @@ export function tasksForMonth(state: State, month: number, year: number): Task[]
       for (const pl of list) {
         const p = PLANT_BY_ID[pl.plant];
         if (!p) continue;
-        if (p.pre?.includes(month)) out.push({ id: `${o.id}:${pl.id}:pre:${year}`, title: `${p.name} vorziehen`, detail: `Auf der Fensterbank anziehen für ${o.name}.`, objectId: o.id, group: 'beet' });
-        if (p.sow?.includes(month)) out.push({ id: `${o.id}:${pl.id}:sow:${year}`, title: `${p.name} säen`, detail: `In ${o.name}. Abstand ${p.spacing[0]} × ${p.spacing[1]} cm.`, objectId: o.id, group: 'beet' });
-        if (p.plant?.includes(month) && !p.perennial) out.push({ id: `${o.id}:${pl.id}:plant:${year}`, title: `${p.name} auspflanzen`, detail: `In ${o.name}. Abstand ${p.spacing[0]} × ${p.spacing[1]} cm.`, objectId: o.id, group: 'beet' });
-        if (p.harvest.includes(month)) out.push({ id: `${o.id}:${pl.id}:harvest:${year}-${month}`, title: `${p.name} ernten`, detail: `Erntezeit in ${o.name}.`, objectId: o.id, group: 'beet' });
+        const per = periodOf(pl);
+        const vname = pl.variety ? `${p.name} ‘${pl.variety}’` : p.name;
+        // Saat und Pflanzung nur rund um den Beginn des Zeitraums, Ernte nur innerhalb
+        const nearStart = month >= per.from - (pl.from ? 0 : 2) && month <= per.from + 1;
+        if (pl.origin !== undefined) { if (p.harvest.includes(month)) out.push({ id: `${o.id}:${pl.id}:harvest:${year}-${month}`, title: `${vname} ernten`, detail: `Erntezeit in ${o.name}.`, objectId: o.id, group: 'beet' }); continue; }
+        if (p.pre?.includes(month) && month <= per.from) out.push({ id: `${o.id}:${pl.id}:pre:${year}`, title: `${vname} vorziehen`, detail: `Auf der Fensterbank anziehen für ${o.name}.`, objectId: o.id, group: 'beet' });
+        if (p.sow?.includes(month) && nearStart) out.push({ id: `${o.id}:${pl.id}:sow:${year}`, title: `${vname} säen`, detail: `In ${o.name}. Abstand ${p.spacing[0]} × ${p.spacing[1]} cm.`, objectId: o.id, group: 'beet' });
+        if (p.plant?.includes(month) && !p.perennial && nearStart) out.push({ id: `${o.id}:${pl.id}:plant:${year}`, title: `${vname} auspflanzen`, detail: `In ${o.name}. Abstand ${p.spacing[0]} × ${p.spacing[1]} cm.`, objectId: o.id, group: 'beet' });
+        if (p.harvest.includes(month) && month >= per.from && month <= per.to) out.push({ id: `${o.id}:${pl.id}:harvest:${year}-${month}`, title: `${vname} ernten`, detail: `Erntezeit in ${o.name}.`, objectId: o.id, group: 'beet' });
       }
     }
   }

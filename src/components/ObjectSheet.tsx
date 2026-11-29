@@ -2,11 +2,12 @@ import { useMemo, useState } from 'react';
 import { KINDS, duplicateObject, plantingsOf, removeObject, rotateObject, setPlantings, uid, updateObject, type GardenObject, type Planting, type State } from '../store';
 import { PLANTS, PLANT_BY_ID, SUN_LABEL, FEEDER_LABEL, familyColor, type PlantKind, type Sun } from '../data/plants';
 import { TREES, TREE_BY_ID, TREE_FORMS } from '../data/trees';
-import { monthRange } from '../data/monthly';
-import { bedPlan, checkBed, maxCrops, planningContext, relation, suggestFor, timingText, type PlanItem } from '../logic/garden';
+import { MONTH_NAMES, monthRange } from '../data/monthly';
+import { bedPlan, checkBed, maxCrops, periodOf, planningContext, relation, suggestFor, timingText, type PlanItem } from '../logic/garden';
 import { local, offset, polygonArea, polyPerp, rotatePts } from '../geo';
 import { BedScan, Diagnose, PruneAssistant } from './AiViews';
 import { HarvestLog, Journal } from './Journal';
+import { PlantingList } from './PlantingList';
 import { effectiveSun, horizonFor, sunCategory } from '../logic/sun';
 
 interface Props { state: State; obj: GardenObject; onClose: () => void; onSelect: (id: string) => void; year: number; setYear: (y: number) => void; openSuggest?: boolean }
@@ -46,13 +47,17 @@ export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, open
   const years = [thisYear - 1, thisYear, thisYear + 1];
 
   const save = (l: Planting[]) => setPlantings(obj.id, year, l);
-  const addPlant = (id: string, share = 1) => { if (!list.some((p) => p.plant === id)) save([...list, { id: uid(), plant: id, share }]); };
+  const [after, setAfter] = useState<number | undefined>(undefined); // Nachkultur ab Monat
+  const addPlant = (id: string, share = 1) => { if (!list.some((p) => p.plant === id && (!after || periodOf(p).to >= after))) save([...list, { id: uid(), plant: id, share, from: after }]); };
+  // Wann wird das Beet frei? (alle einjährigen Pflanzen bis spätestens September geerntet)
+  const annual = list.filter((p) => !PLANT_BY_ID[p.plant]?.perennial);
+  const freeFrom = annual.length && annual.every((p) => periodOf(p).to <= 9) ? Math.max(...annual.map((p) => periodOf(p).to)) + 1 : undefined;
 
   const head = (
     <div className="sheet-head">
       {view !== 'main' && <button className="iconbtn" aria-label="Zurück" onClick={() => setView('main')}>‹</button>}
       <div className="grow">
-        <h3 style={{ fontSize: 18 }}>{view === 'add' ? 'Pflanze hinzufügen' : view === 'suggest' ? 'Vorschläge' : view === 'diagnose' ? 'Foto-Diagnose' : view === 'schnitt' ? 'Schnittassistent' : view === 'scan' ? 'Beet scannen' : obj.name}</h3>
+        <h3 style={{ fontSize: 18 }}>{view === 'add' ? 'Pflanze hinzufügen' : view === 'suggest' ? (after ? `Nachkultur ab ${MONTH_NAMES[after - 1]}` : 'Vorschläge') : view === 'diagnose' ? 'Foto-Diagnose' : view === 'schnitt' ? 'Schnittassistent' : view === 'scan' ? 'Beet scannen' : obj.name}</h3>
         <p className="small muted">{view === 'main' ? k.label : `${obj.name} · Saison ${view === 'scan' || view === 'diagnose' || view === 'schnitt' ? thisYear : year}`}</p>
       </div>
       {view === 'main' && <button className="btn small secondary" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? 'Steckbrief' : 'Karte zeigen'}</button>}
@@ -80,7 +85,7 @@ export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, open
   if (view === 'scan') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body"><BedScan state={state} obj={obj} year={thisYear}
     onApply={(items) => { const cur = plantingsOf(obj, thisYear); setPlantings(obj.id, thisYear, [...cur, ...items.filter((i) => !cur.some((p) => p.plant === i.id)).map((i) => ({ id: uid(), plant: i.id, share: i.share }))]); setYear(thisYear); }} /></div></div>;
   if (view === 'diagnose' || view === 'schnitt') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body">{view === 'diagnose' ? <Diagnose state={state} obj={obj} /> : <PruneAssistant state={state} obj={obj} />}</div></div>;
-  if (view === 'suggest') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body"><Suggestions state={state} obj={obj} year={year} onAdd={addPlant} onRemove={(id) => save(list.filter((p) => p.plant !== id))} onPlan={(items) => save([...list, ...items.filter((i) => !list.some((p) => p.plant === i.plant.id)).map((i) => ({ id: uid(), plant: i.plant.id, share: i.share }))])} /></div></div>;
+  if (view === 'suggest') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body"><Suggestions state={state} obj={obj} year={year} after={after} onAdd={addPlant} onRemove={(id) => save(list.filter((p) => p.plant !== id))} onPlan={(items) => save([...list, ...items.filter((i) => !list.some((p) => p.plant === i.plant.id)).map((i) => ({ id: uid(), plant: i.plant.id, share: i.share }))])} /></div></div>;
 
   // Neben dem Original ablegen, quer zur Länge versetzt
   const copySpot = () => {
@@ -110,24 +115,14 @@ export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, open
             {years.map((y) => <button key={y} className="chip" aria-pressed={y === year} onClick={() => setYear(y)}>{y}</button>)}
           </div>
           {list.length === 0 ? <div className="note info">In der Saison {year} ist hier noch nichts eingetragen.</div> :
-            <div className="card" style={{ padding: '4px 14px' }}><div className="list">
-              {list.map((pl) => { const p = PLANT_BY_ID[pl.plant]; return (
-                <div key={pl.id} className="list-item" style={{ alignItems: 'center' }}>
-                  <span className="dot" style={{ background: familyColor(p?.family ?? '') }} />
-                  <div className="grow"><div style={{ fontWeight: 600 }}>{p?.name ?? pl.plant}</div><div className="small muted">{p ? `${FEEDER_LABEL[p.feeder]} · Ernte ${monthRange(p.harvest)}` : ''}</div></div>
-                  {!k.round && <div className="row" style={{ gap: 4 }} aria-label="Platzanteil">
-                    <button className="iconbtn" aria-label="Weniger Platz" onClick={() => save(list.map((x) => x.id === pl.id ? { ...x, share: Math.max(0.5, x.share - 0.5) } : x))}>−</button>
-                    <button className="iconbtn" aria-label="Mehr Platz" onClick={() => save(list.map((x) => x.id === pl.id ? { ...x, share: x.share + 0.5 } : x))}>+</button>
-                  </div>}
-                  <button className="iconbtn" aria-label={`${p?.name} entfernen`} onClick={() => save(list.filter((x) => x.id !== pl.id))}>×</button>
-                </div>); })}
-            </div></div>}
+            <PlantingList obj={obj} list={list} year={year} round={k.round} save={save} />}
           {conflicts.filter((c) => c.rel === 'bad').map((c, i) => <div key={i} className="note bad">{PLANT_BY_ID[c.a].name} und {PLANT_BY_ID[c.b].name} vertragen sich nicht ({c.where}).</div>)}
           {conflicts.some((c) => c.rel === 'good') && <div className="note good">Gute Nachbarn: {conflicts.filter((c) => c.rel === 'good').map((c) => `${PLANT_BY_ID[c.a].name} + ${PLANT_BY_ID[c.b].name}${c.where !== 'im Beet' ? ` (${c.where})` : ''}`).join(', ')}</div>}
           <div className="row">
-            <button className="btn primary grow" onClick={() => setView('suggest')}>Vorschläge</button>
+            <button className="btn primary grow" onClick={() => { setAfter(undefined); setView('suggest'); }}>Vorschläge</button>
             <button className="btn secondary grow" onClick={() => setView('add')}>Selbst wählen</button>
           </div>
+          {freeFrom && freeFrom <= 10 && <button className="btn outline" onClick={() => { setAfter(freeFrom); setView('suggest'); }}>Nachkultur ab {MONTH_NAMES[freeFrom - 1]} planen</button>}
           <button className="btn outline" onClick={() => setView('scan')}>🌿 Beet scannen: Pflanzen per Foto erkennen</button>
           <div className="field">
             <label className="label" htmlFor="sun">Sonne an dieser Stelle</label>
@@ -240,12 +235,12 @@ function PlantPicker({ list, onPick, pot }: { list: Planting[]; onPick: (id: str
   </>;
 }
 
-function Suggestions({ state, obj, year, onAdd, onRemove, onPlan }: { state: State; obj: GardenObject; year: number; onAdd: (id: string) => void; onRemove: (id: string) => void; onPlan: (items: PlanItem[]) => void }) {
+function Suggestions({ state, obj, year, after, onAdd, onRemove, onPlan }: { state: State; obj: GardenObject; year: number; after?: number; onAdd: (id: string) => void; onRemove: (id: string) => void; onPlan: (items: PlanItem[]) => void }) {
   const base = planningContext();
   const ctx = year === base.year ? base : { year, window: year > new Date().getFullYear() ? [2, 3, 4, 5] : base.window, label: `für die Saison ${year}` };
-  const sug = suggestFor(state, obj, ctx);
+  const sug = suggestFor(state, obj, ctx, after);
   const [variant, setVariant] = useState(0);
-  const plan = bedPlan(state, obj, ctx, variant);
+  const plan = after ? [] : bedPlan(state, obj, ctx, variant);
   const own = plantingsOf(obj, year).map((p) => p.plant);
   const [filter, setFilter] = useState<'alle' | PlantKind>('alle');
   const [showAll, setShowAll] = useState(false);

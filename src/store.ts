@@ -1,11 +1,17 @@
 import { useSyncExternalStore } from 'react';
-import type { Sun } from './data/plants';
+import { PLANTS, type Sun } from './data/plants';
 import type { Horizon } from './logic/horizon';
 
 export type LatLng = [number, number];
 export type ObjKind = 'beet' | 'hochbeet' | 'topf' | 'balkonkiste' | 'glashaus' | 'baum' | 'strauch' | 'haus' | 'huette' | 'hecke' | 'kompost';
 
-export interface Planting { id: string; plant: string; share: number }
+export interface Planting {
+  id: string; plant: string; share: number;
+  variety?: string;         // Sorte
+  from?: number; to?: number; // Zeitraum im Jahr (Monat 1–12), sonst aus den Pflanzendaten
+  until?: number;           // mehrjährig: letztes Jahr im Beet
+  origin?: number;          // nur zur Laufzeit: aus diesem Jahr übernommen (mehrjährig)
+}
 export interface LogEntry { date: string; text: string; photo?: string }
 export interface Harvest { date: string; plant: string; amount: number; unit: string }
 export interface Seed { id: string; plant: string; variety: string; amount: string; until?: number }
@@ -51,6 +57,7 @@ export interface State {
   done: Record<string, number>;
   prefs: { likes: string[]; dislikes: string[] };
   seeds?: Seed[];
+  lastBackup?: number;
 }
 
 export interface KindInfo { label: string; round: boolean; w: number; l: number; fill: string; plantable: boolean; height?: number; tree?: boolean; container?: boolean; tap?: boolean; mount?: number }
@@ -69,6 +76,7 @@ export const KINDS: Record<ObjKind, KindInfo> = {
   kompost: { label: 'Kompost', round: false, w: 1, l: 1, fill: '#5B4636', plantable: false }
 };
 
+const PERENNIAL = new Set(PLANTS.filter((p) => p.perennial).map((p) => p.id));
 const KEY = 'gartenapp-v1';
 const empty = (): State => ({ v: 1, objects: [], done: {}, prefs: { likes: [], dislikes: [] } });
 
@@ -84,8 +92,24 @@ let state: State = load();
 const listeners = new Set<() => void>();
 
 export function getState() { return state; }
-export function setState(fn: (s: State) => State) {
+// Verlauf für „Rückgängig“
+const history: State[] = [];
+let lastAction: { label: string; at: number } | null = null;
+export const canUndo = () => history.length > 0;
+export const getLastAction = () => lastAction;
+export function clearLastAction() { lastAction = null; listeners.forEach((l) => l()); }
+export function undo() {
+  const prev = history.pop(); if (!prev) return;
+  state = prev; lastAction = null;
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* */ }
+  listeners.forEach((l) => l());
+}
+export function setState(fn: (s: State) => State, opts: { history?: boolean; label?: string } = {}) {
+  const prev = state;
   state = fn(state);
+  if (state === prev) return;
+  if (opts.history !== false) { history.push(prev); if (history.length > 40) history.shift(); }
+  if (opts.label) lastAction = { label: opts.label, at: Date.now() };
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* Speicher voll oder gesperrt */ }
   listeners.forEach((l) => l());
 }
@@ -119,7 +143,8 @@ export function duplicateObject(o: GardenObject, to: LatLng, withPlantings: bool
   return copy;
 }
 export function removeObject(id: string) {
-  setState((s) => ({ ...s, objects: s.objects.filter((o) => o.id !== id) }));
+  const o = state.objects.find((x) => x.id === id);
+  setState((s) => ({ ...s, objects: s.objects.filter((o) => o.id !== id) }), { label: `${o?.name ?? 'Objekt'} gelöscht` });
 }
 export function addObject(kind: ObjKind, center: LatLng, shape?: { poly: LatLng[]; w: number; l: number }): GardenObject {
   const k = KINDS[kind];
@@ -138,22 +163,50 @@ export function toggleDone(taskId: string) {
 export function setPlantings(objId: string, year: number, list: Planting[]) {
   setState((s) => ({
     ...s,
-    objects: s.objects.map((o) => (o.id === objId ? { ...o, plantings: { ...(o.plantings ?? {}), [year]: list } } : o))
+    objects: s.objects.map((o) => (o.id === objId ? { ...o, plantings: { ...(o.plantings ?? {}), [year]: list.filter((p) => p.origin === undefined) } } : o))
   }));
 }
-export const plantingsOf = (o: GardenObject, year: number): Planting[] => o.plantings?.[year] ?? [];
+/** Eingetragene Pflanzen eines Jahres (ohne übernommene Mehrjährige) */
+export const ownPlantingsOf = (o: GardenObject, year: number): Planting[] => o.plantings?.[year] ?? [];
+/** Pflanzen eines Jahres inklusive mehrjähriger Pflanzen aus früheren Jahren */
+export function plantingsOf(o: GardenObject, year: number): Planting[] {
+  const own = ownPlantingsOf(o, year);
+  const carried: Planting[] = [];
+  for (const y of Object.keys(o.plantings ?? {}).map(Number).filter((y) => y < year).sort((a, b) => b - a)) {
+    for (const p of o.plantings![y]) {
+      if (!PERENNIAL.has(p.plant) || (p.until !== undefined && p.until < year)) continue;
+      if (own.some((q) => q.plant === p.plant) || carried.some((q) => q.plant === p.plant)) continue;
+      carried.push({ ...p, origin: y });
+    }
+  }
+  return [...own, ...carried];
+}
+/** Mehrjährige Pflanze ab einem Jahr beenden */
+export function endPerennial(objId: string, origin: number, plantingId: string, lastYear: number) {
+  setState((s) => ({ ...s, objects: s.objects.map((o) => o.id !== objId ? o : {
+    ...o, plantings: { ...o.plantings, [origin]: (o.plantings?.[origin] ?? []).map((p) => (p.id === plantingId ? { ...p, until: lastYear } : p)) }
+  }) }));
+}
 
-export function exportData() {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+export async function exportData() {
+  const { allPhotos } = await import('./photos');
+  let photos: Record<string, string> = {};
+  try { photos = await allPhotos(); } catch { /* ohne Fotos weiter */ }
+  const now = Date.now();
+  const blob = new Blob([JSON.stringify({ ...state, lastBackup: now, photos })], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `gartenapp-sicherung-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `gartenapp-sicherung-${new Date(now).toISOString().slice(0, 10)}.json`;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  setState((s) => ({ ...s, lastBackup: now }), { history: false });
+  return Object.keys(photos).length;
 }
 export async function importData(file: File) {
   const data = JSON.parse(await file.text());
   if (!data || data.v !== 1 || !Array.isArray(data.objects)) throw new Error('Keine gültige Sicherung');
-  setState(() => ({ ...empty(), ...data }));
+  const { photos, ...rest } = data;
+  if (photos && typeof photos === 'object') { const { restorePhotos } = await import('./photos'); await restorePhotos(photos); }
+  setState(() => ({ ...empty(), ...rest }), { label: 'Sicherung geladen' });
 }
-export function resetAll() { setState(() => empty()); }
+export function resetAll() { setState(() => empty(), { label: 'Garten zurückgesetzt' }); }

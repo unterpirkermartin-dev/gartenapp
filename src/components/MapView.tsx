@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { createBaseMap, currentLayer, LAYER_LABEL, type LayerId } from '../mapbase';
-import { KINDS, addObject, getAreas, getState, saveAreas, plantingsOf, rotateObject, updateObject, type ObjKind, type State } from '../store';
+import { KINDS, addObject, canUndo, getAreas, getState, saveAreas, undo, plantingsOf, rotateObject, updateObject, type ObjKind, type State } from '../store';
 import { snapToWall, bearing, centroid, dist, local, offset, polygonArea, scalePts, toLocal, polyExtent, polyStrips, rectCorners, rectStrips, rotatePts, translate } from '../geo';
 import { PLANT_BY_ID, familyColor } from '../data/plants';
-import { STATUS_COLOR, objectStatus } from '../logic/garden';
+import { STATUS_COLOR, activeIn, objectStatus, refMonth } from '../logic/garden';
 import { gridImage, sunColor, sunGrid, toXY, type SunGrid } from '../logic/sun';
 import { MONTH_NAMES } from '../data/monthly';
 import { horizonSummary, loadHorizon } from '../logic/horizon';
@@ -173,7 +173,7 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
       });
       shape.addTo(g);
 
-      const list = plantingsOf(o, year);
+      const list = activeIn(plantingsOf(o, year), refMonth(year)); // was im Bezugsmonat im Beet steht
       let stripsDrawn = false;
       const bigEnough = Math.max(o.w, o.l) / mpp > 60; // Pflanzen erst zeigen, wenn das Beet groß genug am Bildschirm ist
       if (bigEnough && k.plantable && !k.round && list.length) {
@@ -183,7 +183,7 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
           const p = PLANT_BY_ID[list[i].plant];
           const s = L.polygon(poly, { color: 'rgba(255,255,255,0.8)', weight: 1, fillColor: familyColor(p?.family ?? ''), fillOpacity: 0.75 });
           s.on('click', (e) => { L.DomEvent.stopPropagation(e); selectRef.current(o.id); });
-          if (p) s.bindTooltip(p.name, { permanent: true, direction: 'center', className: 'lbl lbl-plant' });
+          if (p) s.bindTooltip(esc(list[i].variety ? `${p.name} ‘${list[i].variety}’` : p.name), { permanent: true, direction: 'center', className: 'lbl lbl-plant' });
           s.addTo(g);
         });
         stripsDrawn = true;
@@ -286,6 +286,7 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
           : <>
             <button className="pill" onClick={() => base.current && setLayerName(base.current.nextLayer())}>{LAYER_LABEL[layerName]} ⇄</button>
             {state.objects.some((o) => KINDS[o.kind].plantable) && <button className="pill" onClick={onAutoPlan}>🌱 Alles bepflanzen</button>}
+            {canUndo() && <button className="pill" aria-label="Letzte Änderung rückgängig" onClick={undo}>↶</button>}
             <button className="pill" aria-pressed={sunMode} style={sunMode ? { background: '#F2C14E' } : undefined} onClick={() => setSunMode(!sunMode)}>☀ Sonne {sunMode ? 'aus' : ''}</button>
             {areaList.length > 1 && <button className="pill" aria-expanded={areaMenu} onClick={() => setAreaMenu(!areaMenu)}>Flächen ▾</button>}
             <button className="pill" aria-pressed={kat} onClick={() => { base.current?.setKataster(!kat); setKat(!kat); }}>Grenzen {kat ? 'aus' : 'ein'}</button>

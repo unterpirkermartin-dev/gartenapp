@@ -1,6 +1,7 @@
 import { toggleDone, type State } from '../store';
 import { tasksForMonth, type Task } from '../logic/garden';
 import { MONTH_NAMES } from '../data/monthly';
+import { BackupReminder } from './Snackbar';
 import { dayName, useWeather, weatherHints, weatherLabel } from '../logic/weather';
 
 function WeatherCard({ state }: { state: State }) {
@@ -67,6 +68,7 @@ export function TasksView({ state, onShow }: Props) {
   return (
     <div className="scroll">
       <h1 style={{ fontSize: 26 }}>Aufgaben</h1>
+      <BackupReminder state={state} />
       <WeatherCard state={state} />
       {state.objects.length === 0 && <div className="note info">Lege auf der Karte Beete und Obstbäume an, dann erscheinen hier die passenden Arbeiten.</div>}
       <Month state={state} onShow={onShow} month={m} year={y} title={`${MONTH_NAMES[m - 1]} ${y}`} />

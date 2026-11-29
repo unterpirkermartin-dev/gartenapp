@@ -8,6 +8,7 @@ import { PlantsView } from './components/PlantsView';
 import { MoreView, type CheckItem } from './components/MoreView';
 import { AreaFlow } from './components/Areas';
 import { AutoPlan } from './components/AutoPlan';
+import { Snackbar } from './components/Snackbar';
 import { planningContext, tasksForMonth } from './logic/garden';
 
 type Tab = 'karte' | 'aufgaben' | 'pflanzen' | 'mehr';
@@ -60,6 +61,7 @@ export default function App() {
       {tab === 'aufgaben' && <div className="screen"><TasksView state={state} onShow={(id, sug) => { setSelected(id); setOpenSuggest(!!sug); setTab('karte'); }} /></div>}
       {tab === 'pflanzen' && <div className="screen"><PlantsView state={state} /></div>}
       {tab === 'mehr' && <div className="screen"><MoreView state={state} checklist={checklist} pct={pct} onArea={setAreaEdit} /></div>}
+      <Snackbar state={state} />
       <nav className="tabs" aria-label="Hauptnavigation">
         {(Object.keys(labels) as Tab[]).map((t) => (
           <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>

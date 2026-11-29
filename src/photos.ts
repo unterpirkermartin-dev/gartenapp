@@ -46,3 +46,25 @@ export function usePhotoURL(id?: string): string | null {
   }, [id]);
   return url;
 }
+
+/** Alle Fotos als data-URLs (für die Sicherung) */
+export async function allPhotos(): Promise<Record<string, string>> {
+  const d = await db();
+  const entries: [string, Blob][] = await new Promise((res) => {
+    const out: [string, Blob][] = [];
+    const r = d.transaction(STORE).objectStore(STORE).openCursor();
+    r.onsuccess = () => { const c = r.result; if (c) { out.push([String(c.key), c.value as Blob]); c.continue(); } else res(out); };
+    r.onerror = () => res(out);
+  });
+  const result: Record<string, string> = {};
+  for (const [k, b] of entries) result[k] = await new Promise<string>((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.readAsDataURL(b); });
+  return result;
+}
+/** Fotos aus einer Sicherung zurückschreiben */
+export async function restorePhotos(photos: Record<string, string>) {
+  const d = await db();
+  for (const [id, url] of Object.entries(photos)) {
+    const blob = await (await fetch(url)).blob();
+    await new Promise((res) => { const t = d.transaction(STORE, 'readwrite'); t.objectStore(STORE).put(blob, id); t.oncomplete = res; t.onerror = res; });
+  }
+}

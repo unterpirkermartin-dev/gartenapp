@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { exportData, importData, resetAll, type State } from '../store';
 import { AreasCard } from './Areas';
 import { AiSettings, HarvestOverview } from './Extras';
+import { BackupReminder } from './Snackbar';
 
 export interface CheckItem { label: string; done: boolean; hint: string }
 
@@ -22,14 +23,15 @@ export function MoreView({ checklist, pct, onArea, state }: { checklist: CheckIt
           </div>))}</div>
       </div>
 
+      <BackupReminder state={state} />
       <HarvestOverview state={state} />
       <AiSettings />
 
       <div className="card">
         <h2 style={{ fontSize: 18 }}>Sicherung</h2>
-        <p className="small muted">Deine Gartendaten sind nur auf diesem Gerät gespeichert. Speichere regelmäßig eine Sicherung, z. B. in deinen Downloads oder in der Cloud. Damit kannst du die Daten auch auf ein anderes Gerät übertragen. Fotos aus dem Tagebuch sind in der Sicherung nicht enthalten.</p>
+        <p className="small muted">Deine Gartendaten sind nur auf diesem Gerät gespeichert. Speichere regelmäßig eine Sicherung, z. B. in deinen Downloads oder in der Cloud. Damit kannst du die Daten auch auf ein anderes Gerät übertragen. Fotos aus dem Tagebuch sind in der Sicherung enthalten.</p>
         <div className="row wrap">
-          <button className="btn primary" onClick={exportData}>Sicherung speichern</button>
+          <button className="btn primary" onClick={async () => { const n = await exportData(); setMsg(`Sicherung gespeichert${n ? `, mit ${n} Fotos` : ''}.`); }}>Sicherung speichern</button>
           <button className="btn secondary" onClick={() => file.current?.click()}>Sicherung laden</button>
           <input ref={file} type="file" accept="application/json,.json" className="hidden" onChange={async (e) => {
             const f = e.target.files?.[0]; if (!f) return;
@@ -37,6 +39,7 @@ export function MoreView({ checklist, pct, onArea, state }: { checklist: CheckIt
             e.target.value = '';
           }} />
         </div>
+        {state.lastBackup && <p className="small muted">Letzte Sicherung: {new Date(state.lastBackup).toLocaleDateString('de-AT')}</p>}
         {msg && <div className="note info">{msg}</div>}
       </div>
 
