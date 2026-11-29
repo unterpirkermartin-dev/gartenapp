@@ -99,3 +99,14 @@ export function polyStrips(pts: LatLng[], shares: number[]): LatLng[][] {
     return part.map((p) => toLL(o, p));
   });
 }
+
+/** Punkte um ein Zentrum drehen (Grad, im Uhrzeigersinn) */
+export function rotatePts(pts: LatLng[], c: LatLng, deg: number): LatLng[] {
+  const a = (-deg * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+  return pts.map((p) => { const [x, y] = toXY(c, p); return toLL(c, [x * cos - y * sin, x * sin + y * cos]); });
+}
+/** Winkel (Grad, im Uhrzeigersinn ab Norden) von c nach p */
+export function bearing(c: LatLng, p: LatLng): number {
+  const [x, y] = toXY(c, p);
+  return (Math.atan2(x, y) * 180) / Math.PI;
+}

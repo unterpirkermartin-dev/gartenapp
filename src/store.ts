@@ -89,6 +89,11 @@ export const uid = () => Math.random().toString(36).slice(2, 10);
 export function updateObject(id: string, patch: Partial<GardenObject>) {
   setState((s) => ({ ...s, objects: s.objects.map((o) => (o.id === id ? { ...o, ...patch } : o)) }));
 }
+/** Objekt um deg Grad drehen (Rechteck: Winkel, freie Form: Punkte) */
+export function rotateObject(o: GardenObject, deg: number, rotate: (pts: LatLng[], c: LatLng, d: number) => LatLng[]) {
+  if (o.poly) updateObject(o.id, { poly: rotate(o.poly, o.center, deg) });
+  else updateObject(o.id, { angle: Math.round((((o.angle + deg) % 180) + 180) % 180) });
+}
 export function removeObject(id: string) {
   setState((s) => ({ ...s, objects: s.objects.filter((o) => o.id !== id) }));
 }

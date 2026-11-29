@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { createBaseMap, currentLayer, LAYER_LABEL, type LayerId } from '../mapbase';
-import { KINDS, addObject, getAreas, plantingsOf, updateObject, type ObjKind, type State } from '../store';
-import { centroid, polyExtent, polyStrips, rectCorners, rectStrips, translate } from '../geo';
+import { KINDS, addObject, getAreas, plantingsOf, rotateObject, updateObject, type ObjKind, type State } from '../store';
+import { bearing, centroid, offset, polyExtent, polyStrips, rectCorners, rectStrips, rotatePts, translate } from '../geo';
 import { PLANT_BY_ID, familyColor } from '../data/plants';
 import { STATUS_COLOR, objectStatus } from '../logic/garden';
 
@@ -62,7 +62,10 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
   // Ausgewähltes Objekt ins Bild holen
   useEffect(() => {
     const map = mapRef.current; const o = state.objects.find((x) => x.id === selected);
-    if (map && o && !map.getBounds().pad(-0.2).contains(o.center)) map.panTo(o.center);
+    if (map && o) {
+      const size = map.getSize(), pt = map.latLngToContainerPoint(o.center);
+      map.panBy([pt.x - size.x / 2, pt.y - size.y * 0.22], { animate: true });
+    }
   }, [selected]); // eslint-disable-line
 
   useEffect(() => {
@@ -114,7 +117,7 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
         });
         stripsDrawn = true;
       }
-      if (showNames && !stripsDrawn) {
+      if (showNames && !stripsDrawn && !isSel) {
         const extra = detail && list.length ? `: ${list.map((p) => PLANT_BY_ID[p.plant]?.name).join(', ')}` : '';
         L.tooltip({ permanent: true, direction: 'center', className: 'lbl', interactive: false })
           .setLatLng(o.center).setContent(esc(o.name + extra)).addTo(g);
@@ -125,6 +128,16 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
           const ll = h.getLatLng(); const to: [number, number] = [ll.lat, ll.lng];
           updateObject(o.id, { center: to, poly: o.poly ? translate(o.poly, o.center, to) : undefined });
         });
+        if (!k.round) {
+          // Drehgriff oberhalb des Objekts
+          const r = Math.max(o.w, o.l) / 2 + Math.max(1, mpp * 30);
+          const rot = L.marker(offset(o.center, 0, r), { draggable: true, icon: L.divIcon({ className: 'handle rotate', html: '⟳', iconSize: [36, 36] }), keyboard: false, title: 'Drehen' }).addTo(g);
+          rot.on('dragend', () => {
+            const ll = rot.getLatLng();
+            const deg = bearing(o.center, [ll.lat, ll.lng]);
+            rotateObject(o, deg, rotatePts);
+          });
+        }
         o.poly?.forEach((pt, i) => {
           const v = L.marker(pt, { draggable: true, icon: L.divIcon({ className: 'vertex', iconSize: [16, 16] }), keyboard: false, title: 'Ecke verschieben' }).addTo(g);
           v.on('dragend', () => {
@@ -145,7 +158,7 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
   return (
     <div className="map-wrap">
       <div ref={el} className="map" />
-      <div className="map-top">
+      {!selected && <div className="map-top">
         {adding ? <span className="pill dark">{drawing ? `${KINDS[adding].label}: Ecken antippen (${drawPts.length} gesetzt)` : `Tippe auf die Karte, um ${KINDS[adding].label} zu platzieren`}</span>
           : setupPct < 100 && <button className="pill" onClick={onSetup}>Einrichtung {setupPct} %</button>}
         {adding ? <button className="pill" onClick={cancelAdd}>Abbrechen</button>
@@ -155,7 +168,7 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
             <button className="pill" aria-pressed={kat} onClick={() => { base.current?.setKataster(!kat); setKat(!kat); }}>Grenzen {kat ? 'aus' : 'ein'}</button>
           </>}
         {!adding && zoom < 20 && state.objects.some((o) => plantingsOf(o, year).length) && <span className="pill dark small">Hineinzoomen zeigt die Pflanzen</span>}
-      </div>
+      </div>}
       {drawing && <div className="setup-bar" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 600 }}>
         <p className="small muted">Tippe die Ecken nacheinander an, wie bei der Gartenfläche. Ecken lassen sich danach noch verschieben.</p>
         <div className="row">

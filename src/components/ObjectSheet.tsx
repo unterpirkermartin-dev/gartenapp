@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { KINDS, plantingsOf, removeObject, setPlantings, uid, updateObject, type GardenObject, type Planting, type State } from '../store';
+import { KINDS, plantingsOf, removeObject, rotateObject, setPlantings, uid, updateObject, type GardenObject, type Planting, type State } from '../store';
 import { PLANTS, PLANT_BY_ID, SUN_LABEL, FEEDER_LABEL, familyColor, type Sun } from '../data/plants';
 import { TREES, TREE_BY_ID, TREE_FORMS } from '../data/trees';
 import { monthRange } from '../data/monthly';
 import { bedPlan, checkBed, planningContext, relation, suggestFor } from '../logic/garden';
-import { polygonArea } from '../geo';
+import { polygonArea, rotatePts } from '../geo';
 
 interface Props { state: State; obj: GardenObject; onClose: () => void; year: number; setYear: (y: number) => void; openSuggest?: boolean }
 
@@ -26,6 +26,7 @@ export function ObjectSheet({ state, obj, onClose, year, setYear, openSuggest }:
   const k = KINDS[obj.kind];
   const [view, setView] = useState<'main' | 'add' | 'suggest'>(openSuggest ? 'suggest' : 'main');
   const [confirmDel, setConfirmDel] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const [note, setNote] = useState('');
   const set = (p: Partial<GardenObject>) => updateObject(obj.id, p);
   const list = plantingsOf(obj, year);
@@ -43,7 +44,24 @@ export function ObjectSheet({ state, obj, onClose, year, setYear, openSuggest }:
         <h3 style={{ fontSize: 18 }}>{view === 'add' ? 'Pflanze hinzufügen' : view === 'suggest' ? 'Vorschläge' : obj.name}</h3>
         <p className="small muted">{view === 'main' ? k.label : `${obj.name} · Saison ${year}`}</p>
       </div>
+      {view === 'main' && <button className="btn small secondary" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? 'Steckbrief' : 'Karte zeigen'}</button>}
       <button className="iconbtn" aria-label="Schließen" onClick={onClose}>×</button>
+    </div>
+  );
+  const rotateBtns = !k.round && (
+    <div className="row" role="group" aria-label="Drehen">
+      <button className="btn small secondary grow" onClick={() => rotateObject(obj, -15, rotatePts)}>⟲ 15°</button>
+      <button className="btn small secondary grow" onClick={() => rotateObject(obj, -1, rotatePts)}>⟲ 1°</button>
+      <button className="btn small secondary grow" onClick={() => rotateObject(obj, 1, rotatePts)}>1° ⟳</button>
+      <button className="btn small secondary grow" onClick={() => rotateObject(obj, 15, rotatePts)}>15° ⟳</button>
+    </div>
+  );
+  if (collapsed && view === 'main') return (
+    <div className="sheet"><div className="grabber" />{head}
+      <div className="sheet-body" style={{ paddingTop: 10, paddingBottom: 14 }}>
+        <p className="small muted">Griff ✥ zieht das ganze Objekt, Griff ⟳ dreht es{obj.poly ? ', weiße Punkte verschieben einzelne Ecken' : ''}.</p>
+        {rotateBtns}
+      </div>
     </div>
   );
 
@@ -125,6 +143,7 @@ export function ObjectSheet({ state, obj, onClose, year, setYear, openSuggest }:
         {obj.poly ? <>
           <div className="note info">Frei gezeichnete Form · ca. {Math.round(polygonArea(obj.poly) * 10) / 10} m² · {Math.round(obj.l * 10) / 10} m lang, {Math.round(obj.w * 10) / 10} m breit. Ziehe die weißen Eckpunkte auf der Karte, um die Form anzupassen.</div>
           {obj.height !== undefined && <div className="row"><Num label="Höhe" value={obj.height} onChange={(v) => set({ height: v })} step={0.5} /></div>}
+          {rotateBtns}
           <button className="btn secondary" onClick={() => set({ poly: undefined, angle: 0 })}>In Rechteck mit Maßen umwandeln</button>
         </> : k.round ? <div className="row"><Num label={k.tree ? 'Kronendurchmesser' : 'Durchmesser'} value={obj.w} onChange={(v) => set({ w: v, l: v })} />
           {obj.height !== undefined && <Num label="Höhe" value={obj.height} onChange={(v) => set({ height: v })} step={0.5} />}</div>
@@ -136,7 +155,7 @@ export function ObjectSheet({ state, obj, onClose, year, setYear, openSuggest }:
               <input id="angle" type="range" min={0} max={179} value={obj.angle} onChange={(e) => set({ angle: +e.target.value })} style={{ width: '100%', height: 32 }} />
             </div>
           </>}
-        <p className="small muted">Zum Verschieben den runden Griff ✥ in der Mitte ziehen.</p>
+        <p className="small muted">Auf der Karte: Griff ✥ in der Mitte zum Verschieben{!k.round ? ', Griff ⟳ zum Drehen' : ''}. Mit „Karte zeigen“ klappst du den Steckbrief ein.</p>
 
         <div className="section-title">Tagebuch</div>
         <div className="row">
