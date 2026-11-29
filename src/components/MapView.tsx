@@ -123,7 +123,26 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
           .setLatLng(o.center).setContent(esc(o.name + extra)).addTo(g);
       }
       if (isSel) {
+        // Vorschau: gestrichelter Umriss zeigt während des Ziehens die neue Lage
+        let ghost: L.Polygon | L.Circle | null = null;
+        const ghostStyle: L.PathOptions = { color: '#FFFFFF', weight: 3, dashArray: '6 5', fillColor: k.fill, fillOpacity: 0.55, interactive: false };
+        const showGhost = (pts: [number, number][] | null, label?: string, circleAt?: [number, number]) => {
+          if (!ghost) {
+            ghost = circleAt ? L.circle(circleAt, { ...ghostStyle, radius: o.w / 2 }) : L.polygon(pts ?? [], ghostStyle);
+            ghost.addTo(g);
+            shape.setStyle({ fillOpacity: 0.2, opacity: 0.4 });
+          }
+          if (circleAt) (ghost as L.Circle).setLatLng(circleAt); else if (pts) (ghost as L.Polygon).setLatLngs(pts);
+          if (label) { if (!ghost.getTooltip()) ghost.bindTooltip(label, { permanent: true, direction: 'right', offset: [26, 0], className: 'lbl lbl-plant' }); else ghost.setTooltipContent(label); }
+        };
+        const outline = (c: [number, number], angleAdd = 0): [number, number][] =>
+          o.poly ? rotatePts(translate(o.poly, o.center, c), c, angleAdd) : rectCorners({ ...o, center: c, angle: o.angle + angleAdd });
+
         const h = L.marker(o.center, { draggable: true, icon: L.divIcon({ className: 'handle', html: '✥', iconSize: [36, 36] }), keyboard: false, title: 'Verschieben' }).addTo(g);
+        h.on('drag', () => {
+          const ll = h.getLatLng(); const to: [number, number] = [ll.lat, ll.lng];
+          if (k.round) showGhost(null, undefined, to); else showGhost(outline(to));
+        });
         h.on('dragend', () => {
           const ll = h.getLatLng(); const to: [number, number] = [ll.lat, ll.lng];
           updateObject(o.id, { center: to, poly: o.poly ? translate(o.poly, o.center, to) : undefined });
@@ -132,19 +151,15 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
           // Drehgriff oberhalb des Objekts
           const r = Math.max(o.w, o.l) / 2 + Math.max(1, mpp * 30);
           const rot = L.marker(offset(o.center, 0, r), { draggable: true, icon: L.divIcon({ className: 'handle rotate', html: '⟳', iconSize: [36, 36] }), keyboard: false, title: 'Drehen' }).addTo(g);
-          rot.on('dragend', () => {
-            const ll = rot.getLatLng();
-            const deg = bearing(o.center, [ll.lat, ll.lng]);
-            rotateObject(o, deg, rotatePts);
-          });
+          const degOf = () => { const ll = rot.getLatLng(); return Math.round(bearing(o.center, [ll.lat, ll.lng])); };
+          rot.on('drag', () => { const d = degOf(); showGhost(outline(o.center, d), `${d > 0 ? '+' : ''}${d}°`); });
+          rot.on('dragend', () => rotateObject(o, degOf(), rotatePts));
         }
         o.poly?.forEach((pt, i) => {
           const v = L.marker(pt, { draggable: true, icon: L.divIcon({ className: 'vertex', iconSize: [16, 16] }), keyboard: false, title: 'Ecke verschieben' }).addTo(g);
-          v.on('dragend', () => {
-            const ll = v.getLatLng();
-            const poly = o.poly!.map((q, j): [number, number] => (j === i ? [ll.lat, ll.lng] : q));
-            updateObject(o.id, { poly, center: centroid(poly), ...polyExtent(poly) });
-          });
+          const moved = (): [number, number][] => { const ll = v.getLatLng(); return o.poly!.map((q, j): [number, number] => (j === i ? [ll.lat, ll.lng] : q)); };
+          v.on('drag', () => showGhost(moved()));
+          v.on('dragend', () => { const poly = moved(); updateObject(o.id, { poly, center: centroid(poly), ...polyExtent(poly) }); });
         });
       }
     }
