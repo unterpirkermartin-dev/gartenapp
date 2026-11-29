@@ -5,7 +5,7 @@ import { TREES, TREE_BY_ID, TREE_FORMS } from '../data/trees';
 import { monthRange } from '../data/monthly';
 import { bedPlan, checkBed, maxCrops, planningContext, relation, suggestFor, timingText, type PlanItem } from '../logic/garden';
 import { local, offset, polygonArea, polyPerp, rotatePts } from '../geo';
-import { Diagnose, PruneAssistant } from './AiViews';
+import { BedScan, Diagnose, PruneAssistant } from './AiViews';
 import { HarvestLog, Journal } from './Journal';
 import { effectiveSun, horizonFor, sunCategory } from '../logic/sun';
 
@@ -36,7 +36,7 @@ function Num({ label, value, onChange, step = 0.1, min = 0.1, unit = 'm' }: { la
 
 export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, openSuggest }: Props) {
   const k = KINDS[obj.kind];
-  const [view, setView] = useState<'main' | 'add' | 'suggest' | 'diagnose' | 'schnitt'>(openSuggest ? 'suggest' : 'main');
+  const [view, setView] = useState<'main' | 'add' | 'suggest' | 'diagnose' | 'schnitt' | 'scan'>(openSuggest ? 'suggest' : 'main');
   const [confirmDel, setConfirmDel] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const set = (p: Partial<GardenObject>) => updateObject(obj.id, p);
@@ -52,8 +52,8 @@ export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, open
     <div className="sheet-head">
       {view !== 'main' && <button className="iconbtn" aria-label="Zurück" onClick={() => setView('main')}>‹</button>}
       <div className="grow">
-        <h3 style={{ fontSize: 18 }}>{view === 'add' ? 'Pflanze hinzufügen' : view === 'suggest' ? 'Vorschläge' : view === 'diagnose' ? 'Foto-Diagnose' : view === 'schnitt' ? 'Schnittassistent' : obj.name}</h3>
-        <p className="small muted">{view === 'main' ? k.label : `${obj.name} · Saison ${year}`}</p>
+        <h3 style={{ fontSize: 18 }}>{view === 'add' ? 'Pflanze hinzufügen' : view === 'suggest' ? 'Vorschläge' : view === 'diagnose' ? 'Foto-Diagnose' : view === 'schnitt' ? 'Schnittassistent' : view === 'scan' ? 'Beet scannen' : obj.name}</h3>
+        <p className="small muted">{view === 'main' ? k.label : `${obj.name} · Saison ${view === 'scan' || view === 'diagnose' || view === 'schnitt' ? thisYear : year}`}</p>
       </div>
       {view === 'main' && <button className="btn small secondary" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? 'Steckbrief' : 'Karte zeigen'}</button>}
       <button className="iconbtn" aria-label="Schließen" onClick={onClose}>×</button>
@@ -77,6 +77,8 @@ export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, open
   );
 
   if (view === 'add') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body"><PlantPicker list={list} onPick={(id) => { addPlant(id); setView('main'); }} pot={!!k.container} /></div></div>;
+  if (view === 'scan') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body"><BedScan state={state} obj={obj} year={thisYear}
+    onApply={(items) => { const cur = plantingsOf(obj, thisYear); setPlantings(obj.id, thisYear, [...cur, ...items.filter((i) => !cur.some((p) => p.plant === i.id)).map((i) => ({ id: uid(), plant: i.id, share: i.share }))]); setYear(thisYear); }} /></div></div>;
   if (view === 'diagnose' || view === 'schnitt') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body">{view === 'diagnose' ? <Diagnose state={state} obj={obj} /> : <PruneAssistant state={state} obj={obj} />}</div></div>;
   if (view === 'suggest') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body"><Suggestions state={state} obj={obj} year={year} onAdd={addPlant} onRemove={(id) => save(list.filter((p) => p.plant !== id))} onPlan={(items) => save([...list, ...items.filter((i) => !list.some((p) => p.plant === i.plant.id)).map((i) => ({ id: uid(), plant: i.plant.id, share: i.share }))])} /></div></div>;
 
@@ -126,6 +128,7 @@ export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, open
             <button className="btn primary grow" onClick={() => setView('suggest')}>Vorschläge</button>
             <button className="btn secondary grow" onClick={() => setView('add')}>Selbst wählen</button>
           </div>
+          <button className="btn outline" onClick={() => setView('scan')}>🌿 Beet scannen: Pflanzen per Foto erkennen</button>
           <div className="field">
             <label className="label" htmlFor="sun">Sonne an dieser Stelle</label>
             <select id="sun" className="input" value={eff?.auto ? 'auto' : obj.sun ?? 'voll'}

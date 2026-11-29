@@ -3,7 +3,7 @@ import { KINDS, plantingsOf, updateObject, type GardenObject, type State } from 
 import { PLANT_BY_ID } from '../data/plants';
 import { TREE_BY_ID } from '../data/trees';
 import { MONTH_NAMES } from '../data/monthly';
-import { DIAGNOSE_SYSTEM, SCHNITT_SYSTEM, askClaude, getApiKey, parseJson, type Msg } from '../logic/ai';
+import { DIAGNOSE_SYSTEM, SCAN_SYSTEM, SCHNITT_SYSTEM, askClaude, getApiKey, parseJson, type Msg } from '../logic/ai';
 import { effectiveSun } from '../logic/sun';
 import { savePhoto, shrink, toBase64 } from '../photos';
 
@@ -183,6 +183,82 @@ export function PruneAssistant({ state, obj }: { state: State; obj: GardenObject
         }}>{saved ? 'Im Tagebuch ✓' : 'Ins Tagebuch'}</button>
         <button className="btn secondary grow" onClick={() => { setImg(null); setRes(null); setSaved(false); }}>Neues Foto</button>
       </div>
+    </>}
+  </>;
+}
+
+// ---------------- Beet scannen ----------------
+interface Found { name: string; id: string; sicherheit: string; art: string; anteil: number; hinweis: string }
+interface ScanResult { bildqualitaet: string; pflanzen: Found[]; zusammenfassung: string }
+
+export function BedScan({ state, obj, year, onApply }: { state: State; obj: GardenObject; year: number; onApply: (items: { id: string; share: number }[]) => void }) {
+  const [img, setImg] = useState<{ blob: Blob; url: string; b64: string } | null>(null);
+  const [res, setRes] = useState<ScanResult | null>(null);
+  const [pick, setPick] = useState<Record<number, boolean>>({});
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [done, setDone] = useState(false);
+  if (!getApiKey()) return <NoKey />;
+  const own = plantingsOf(obj, year).map((p) => p.plant);
+
+  async function scan() {
+    if (!img) return;
+    setBusy(true); setErr(''); setRes(null);
+    try {
+      const catalog = Object.values(PLANT_BY_ID).map((p) => `${p.id}=${p.name}`).join(', ');
+      const text = await askClaude(SCAN_SYSTEM(catalog), [{ role: 'user', content: [
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: img.b64 } },
+        { type: 'text', text: context(state, obj) }
+      ] }], 2000);
+      const r = parseJson<ScanResult>(text);
+      if (!r) throw new Error('Die Antwort der KI war nicht lesbar. Bitte noch einmal versuchen.');
+      r.pflanzen = (r.pflanzen ?? []).map((p) => ({ ...p, id: PLANT_BY_ID[p.id] ? p.id : '' }));
+      setRes(r);
+      // Vorauswahl: erkannte Kulturen, die sicher oder wahrscheinlich sind und noch nicht eingetragen
+      setPick(Object.fromEntries(r.pflanzen.map((p, i) => [i, !!p.id && p.art === 'kultur' && p.sicherheit !== 'unsicher' && !own.includes(p.id)])));
+    } catch (e) { setErr((e as Error).message); }
+    setBusy(false);
+  }
+
+  if (!img) return <>
+    <p className="small muted">Fotografiere das ganze Beet schräg von oben, bei Tageslicht. Die KI erkennt Gemüse, Kräuter und Blumen, auch was von selbst aufgegangen ist, und zeigt Beikräuter mit Tipps.</p>
+    <PhotoInput label="Beet fotografieren" onPick={async (f) => { const blob = await shrink(f); setImg({ blob, url: URL.createObjectURL(blob), b64: await toBase64(blob) }); }} />
+  </>;
+
+  return <>
+    <img src={img.url} alt="Foto des Beets" style={{ width: '100%', borderRadius: 12, maxHeight: 240, objectFit: 'cover' }} />
+    {!res && <div className="row">
+      <button className="btn primary grow" disabled={busy} onClick={scan}>{busy ? 'Die KI erkennt die Pflanzen …' : 'Pflanzen erkennen'}</button>
+      <button className="btn secondary" disabled={busy} onClick={() => setImg(null)}>Anderes Foto</button>
+    </div>}
+    {err && <div className="note bad">{err}</div>}
+    {res && <>
+      {res.bildqualitaet !== 'gut' && <div className="note info">Bildqualität: {res.bildqualitaet}. Ein Foto aus der Nähe bei Tageslicht verbessert die Erkennung.</div>}
+      {res.zusammenfassung && <div className="card"><RichText text={res.zusammenfassung} /></div>}
+      <div className="card" style={{ padding: '4px 14px' }}><div className="list">
+        {res.pflanzen.map((p, i) => {
+          const inBed = !!p.id && own.includes(p.id);
+          return (
+            <label key={i} className="list-item" style={{ cursor: p.id && !inBed ? 'pointer' : 'default' }}>
+              <input type="checkbox" checked={!!pick[i]} disabled={!p.id || inBed} onChange={(e) => setPick({ ...pick, [i]: e.target.checked })} style={{ width: 22, height: 22, marginTop: 2, flex: 'none' }} />
+              <div className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                <div style={{ fontWeight: 600 }}>{p.name} {p.art === 'beikraut' && <span className="tag">Beikraut</span>} {p.sicherheit !== 'sicher' && <span className={`tag ${p.sicherheit === 'unsicher' ? 'bad' : ''}`}>{p.sicherheit}</span>}</div>
+                {p.hinweis && <div className="small muted">{p.hinweis}</div>}
+                {inBed && <div className="small" style={{ color: 'var(--green)' }}>Schon im Beet eingetragen</div>}
+                {!p.id && p.art === 'kultur' && <div className="small muted">Nicht in der Pflanzendatenbank, wird nur ins Tagebuch übernommen.</div>}
+              </div>
+            </label>);
+        })}
+      </div></div>
+      <p className="small muted">Prüfe die Auswahl: Die KI kann sich irren, besonders bei jungen Keimlingen.</p>
+      {done ? <div className="note good">Übernommen und im Tagebuch gespeichert.</div> :
+        <button className="btn primary" onClick={async () => {
+          const chosen = res.pflanzen.filter((_, i) => pick[i] && res.pflanzen[i].id);
+          onApply(chosen.map((p) => ({ id: p.id, share: Math.max(0.5, Math.round(p.anteil * 8) / 2) })));
+          const photo = await savePhoto(img.blob);
+          addLog(obj, `Beet-Scan: ${res.pflanzen.map((p) => `${p.name}${p.art === 'beikraut' ? ' (Beikraut)' : ''}`).join(', ')}`, photo);
+          setDone(true);
+        }}>{Object.values(pick).some(Boolean) ? `${Object.values(pick).filter(Boolean).length} ins Beet übernehmen` : 'Nur im Tagebuch speichern'}</button>}
     </>}
   </>;
 }
