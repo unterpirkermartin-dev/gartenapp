@@ -108,6 +108,7 @@ export function suggestFor(state: State, obj: GardenObject, ctx = planningContex
       if (rel === 'bad') { score -= 1.5; warnings.push(`${PLANT_BY_ID[n.plant].name} im Nachbarbeet (${n.bed}) passt nicht dazu.`); }
     }
     if (elsewhere.has(p.id)) { score -= 1.5; warnings.push(`Steht dieses Jahr schon in ${elsewhere.get(p.id)}.`); }
+    if (state.seeds?.some((s) => s.plant === p.id && (s.until === undefined || s.until >= year))) { score += 1; reasons.push('Saatgut ist vorhanden.'); }
     if (state.prefs.likes.includes(p.id)) { score += 2; reasons.push('Steht auf deiner Liste „Mag ich“.'); }
     if (p.kind === 'gemuese') score += 0.5;
     if (sun === 'voll' && p.sun[0] === 'voll') score += 0.25;

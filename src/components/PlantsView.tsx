@@ -4,8 +4,9 @@ import { PLANTS, PLANT_BY_ID, FEEDER_LABEL, KIND_LABEL, SUN_LABEL, familyColor, 
 import { TREES } from '../data/trees';
 import { monthRange } from '../data/monthly';
 import { timingText } from '../logic/garden';
+import { SeedStock } from './Extras';
 
-type Filter = 'alle' | PlantKind | 'baeume';
+type Filter = 'alle' | PlantKind | 'baeume' | 'saatgut';
 
 export function PlantsView({ state }: { state: State }) {
   const [q, setQ] = useState('');
@@ -17,16 +18,17 @@ export function PlantsView({ state }: { state: State }) {
     return { ...s, prefs: { ...s.prefs, [key]: has ? s.prefs[key].filter((x) => x !== id) : [...s.prefs[key], id], [other]: s.prefs[other].filter((x) => x !== id) } };
   });
   const ql = q.toLowerCase();
-  const filters: [Filter, string][] = [['alle', 'Alle'], ['gemuese', 'Gemüse'], ['kraut', 'Kräuter'], ['blume', 'Blumen'], ['obst', 'Obst'], ['baeume', 'Obstbäume & Sträucher']];
+  const filters: [Filter, string][] = [['alle', 'Alle'], ['gemuese', 'Gemüse'], ['kraut', 'Kräuter'], ['blume', 'Blumen'], ['obst', 'Obst'], ['baeume', 'Obstbäume & Sträucher'], ['saatgut', 'Mein Saatgut']];
 
   return (
     <div className="scroll">
       <h1 style={{ fontSize: 26 }}>Pflanzen</h1>
       <input className="input" aria-label="Pflanze suchen" placeholder="Suchen" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="chips">{filters.map(([id, l]) => <button key={id} className="chip" aria-pressed={f === id} onClick={() => setF(id)}>{l}</button>)}</div>
-      {f !== 'baeume' && <p className="small muted">Mit „Mag ich“ bevorzugen die Vorschläge eine Pflanze, „Nicht anbauen“ blendet sie aus.</p>}
+      {f === 'saatgut' && <SeedStock state={state} />}
+      {f !== 'baeume' && f !== 'saatgut' && <p className="small muted">Mit „Mag ich“ bevorzugen die Vorschläge eine Pflanze, „Nicht anbauen“ blendet sie aus.</p>}
 
-      {f === 'baeume' ? TREES.filter((t) => t.name.toLowerCase().includes(ql)).map((t) => (
+      {f === 'saatgut' ? null : f === 'baeume' ? TREES.filter((t) => t.name.toLowerCase().includes(ql)).map((t) => (
         <div key={t.id} className="card">
           <button className="linkbtn" style={{ color: 'var(--ink)', fontSize: 16 }} onClick={() => setOpen(open === t.id ? null : t.id)}>{t.name}</button>
           <p className="small muted">{t.summary}</p>

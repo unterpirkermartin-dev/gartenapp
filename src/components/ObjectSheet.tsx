@@ -5,6 +5,8 @@ import { TREES, TREE_BY_ID, TREE_FORMS } from '../data/trees';
 import { monthRange } from '../data/monthly';
 import { bedPlan, checkBed, maxCrops, planningContext, relation, suggestFor, timingText, type PlanItem } from '../logic/garden';
 import { local, offset, polygonArea, polyPerp, rotatePts } from '../geo';
+import { Diagnose, PruneAssistant } from './AiViews';
+import { HarvestLog, Journal } from './Journal';
 import { effectiveSun, horizonFor, sunCategory } from '../logic/sun';
 
 interface Props { state: State; obj: GardenObject; onClose: () => void; onSelect: (id: string) => void; year: number; setYear: (y: number) => void; openSuggest?: boolean }
@@ -34,10 +36,9 @@ function Num({ label, value, onChange, step = 0.1, min = 0.1, unit = 'm' }: { la
 
 export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, openSuggest }: Props) {
   const k = KINDS[obj.kind];
-  const [view, setView] = useState<'main' | 'add' | 'suggest'>(openSuggest ? 'suggest' : 'main');
+  const [view, setView] = useState<'main' | 'add' | 'suggest' | 'diagnose' | 'schnitt'>(openSuggest ? 'suggest' : 'main');
   const [confirmDel, setConfirmDel] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [note, setNote] = useState('');
   const set = (p: Partial<GardenObject>) => updateObject(obj.id, p);
   const list = plantingsOf(obj, year);
   const now = new Date();
@@ -51,7 +52,7 @@ export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, open
     <div className="sheet-head">
       {view !== 'main' && <button className="iconbtn" aria-label="Zurück" onClick={() => setView('main')}>‹</button>}
       <div className="grow">
-        <h3 style={{ fontSize: 18 }}>{view === 'add' ? 'Pflanze hinzufügen' : view === 'suggest' ? 'Vorschläge' : obj.name}</h3>
+        <h3 style={{ fontSize: 18 }}>{view === 'add' ? 'Pflanze hinzufügen' : view === 'suggest' ? 'Vorschläge' : view === 'diagnose' ? 'Foto-Diagnose' : view === 'schnitt' ? 'Schnittassistent' : obj.name}</h3>
         <p className="small muted">{view === 'main' ? k.label : `${obj.name} · Saison ${year}`}</p>
       </div>
       {view === 'main' && <button className="btn small secondary" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? 'Steckbrief' : 'Karte zeigen'}</button>}
@@ -76,6 +77,7 @@ export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, open
   );
 
   if (view === 'add') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body"><PlantPicker list={list} onPick={(id) => { addPlant(id); setView('main'); }} pot={!!k.container} /></div></div>;
+  if (view === 'diagnose' || view === 'schnitt') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body">{view === 'diagnose' ? <Diagnose state={state} obj={obj} /> : <PruneAssistant state={state} obj={obj} />}</div></div>;
   if (view === 'suggest') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body"><Suggestions state={state} obj={obj} year={year} onAdd={addPlant} onRemove={(id) => save(list.filter((p) => p.plant !== id))} onPlan={(items) => save([...list, ...items.filter((i) => !list.some((p) => p.plant === i.plant.id)).map((i) => ({ id: uid(), plant: i.plant.id, share: i.share }))])} /></div></div>;
 
   // Neben dem Original ablegen, quer zur Länge versetzt
@@ -183,12 +185,18 @@ export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, open
         {obj.mount !== undefined && <div className="row"><Num label="Anbringhöhe über dem Boden" value={obj.mount} min={0} onChange={(v) => set({ mount: v })} /></div>}
         <p className="small muted">Auf der Karte: grüner Griff ✥ verschiebt, blaue Griffe ändern die Größe{!k.round ? ', oranger Griff ⟳ dreht' : ''}. Mit „Karte zeigen“ klappst du den Steckbrief ein.</p>
 
+        {(k.plantable || k.tree) && <>
+          <div className="section-title">Hilfe von der KI</div>
+          <div className="row wrap">
+            {k.tree && <button className="btn secondary grow" onClick={() => setView('schnitt')}>✂ Schnittassistent</button>}
+            <button className="btn secondary grow" onClick={() => setView('diagnose')}>🔍 Foto-Diagnose</button>
+          </div>
+          <div className="section-title">Ernte</div>
+          <HarvestLog obj={obj} />
+        </>}
+
         <div className="section-title">Tagebuch</div>
-        <div className="row">
-          <input className="input grow" aria-label="Neuer Eintrag" placeholder={k.tree ? 'z. B. Winterschnitt gemacht, 3 Wasserschosse entfernt' : 'z. B. gelbe Blätter an den Tomaten'} value={note} onChange={(e) => setNote(e.target.value)} />
-          <button className="btn primary" disabled={!note.trim()} onClick={() => { set({ log: [{ date: new Date().toISOString().slice(0, 10), text: note.trim() }, ...(obj.log ?? [])] }); setNote(''); }}>Speichern</button>
-        </div>
-        {(obj.log ?? []).map((e, i) => <div key={i} className="small"><span className="muted">{new Date(e.date).toLocaleDateString('de-AT')}</span> · {e.text}</div>)}
+        <Journal obj={obj} />
 
         <div className="section-title">Kopieren</div>
         <p className="small muted">Die Kopie wird direkt daneben abgelegt, mit gleicher Form, Größe und Drehung.</p>

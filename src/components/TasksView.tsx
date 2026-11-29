@@ -1,6 +1,32 @@
 import { toggleDone, type State } from '../store';
 import { tasksForMonth, type Task } from '../logic/garden';
 import { MONTH_NAMES } from '../data/monthly';
+import { dayName, useWeather, weatherHints, weatherLabel } from '../logic/weather';
+
+function WeatherCard({ state }: { state: State }) {
+  const g = state.garden;
+  const { weather, error } = useWeather(g?.lat, g?.lng);
+  if (!weather) return error ? <div className="note info">{error}</div> : null;
+  const today = new Date().toISOString().slice(0, 10);
+  const next = weather.days.filter((d) => d.date >= today).slice(0, 7);
+  const hints = weatherHints(weather, state);
+  return (
+    <div className="card">
+      <div className="row between"><h2 style={{ fontSize: 18 }}>Wetter</h2><span className="small muted">Open-Meteo</span></div>
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${next.length}, minmax(0, 1fr))`, gap: 4, textAlign: 'center' }}>
+        {next.map((d, i) => { const l = weatherLabel(d.code); return (
+          <div key={d.date} className="small" title={l.text}>
+            <div style={{ fontWeight: 600 }}>{dayName(d.date, i)}</div>
+            <div style={{ fontSize: 20 }} aria-label={l.text}>{l.icon}</div>
+            <div style={{ fontWeight: 600 }}>{Math.round(d.tmax)}°</div>
+            <div className="muted" style={{ color: d.tmin <= 0 ? '#2D5DA8' : undefined }}>{Math.round(d.tmin)}°</div>
+            {d.rain >= 1 && <div className="muted">{Math.round(d.rain)} mm</div>}
+          </div>); })}
+      </div>
+      {hints.map((h, i) => <div key={i} className={`note ${h.level === 'warn' ? 'bad' : h.level === 'good' ? 'good' : 'info'}`}><strong>{h.title}</strong><br />{h.detail}</div>)}
+    </div>
+  );
+}
 
 interface Props { state: State; onShow: (objectId: string, suggest?: boolean) => void }
 const GROUPS: { id: Task['group']; label: string }[] = [{ id: 'baum', label: 'Obstbäume und Sträucher' }, { id: 'beet', label: 'Beete und Töpfe' }, { id: 'allgemein', label: 'Allgemein' }];
@@ -41,6 +67,7 @@ export function TasksView({ state, onShow }: Props) {
   return (
     <div className="scroll">
       <h1 style={{ fontSize: 26 }}>Aufgaben</h1>
+      <WeatherCard state={state} />
       {state.objects.length === 0 && <div className="note info">Lege auf der Karte Beete und Obstbäume an, dann erscheinen hier die passenden Arbeiten.</div>}
       <Month state={state} onShow={onShow} month={m} year={y} title={`${MONTH_NAMES[m - 1]} ${y}`} />
       <Month state={state} onShow={onShow} month={nm} year={ny} title={`Vorschau: ${MONTH_NAMES[nm - 1]}`} />

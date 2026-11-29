@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { exportData, importData, resetAll, type State } from '../store';
 import { AreasCard } from './Areas';
+import { AiSettings, HarvestOverview } from './Extras';
 
 export interface CheckItem { label: string; done: boolean; hint: string }
 
@@ -21,9 +22,12 @@ export function MoreView({ checklist, pct, onArea, state }: { checklist: CheckIt
           </div>))}</div>
       </div>
 
+      <HarvestOverview state={state} />
+      <AiSettings />
+
       <div className="card">
         <h2 style={{ fontSize: 18 }}>Sicherung</h2>
-        <p className="small muted">Deine Gartendaten sind nur auf diesem Gerät gespeichert. Speichere regelmäßig eine Sicherung, z. B. in deinen Downloads oder in der Cloud. Damit kannst du die Daten auch auf ein anderes Gerät übertragen.</p>
+        <p className="small muted">Deine Gartendaten sind nur auf diesem Gerät gespeichert. Speichere regelmäßig eine Sicherung, z. B. in deinen Downloads oder in der Cloud. Damit kannst du die Daten auch auf ein anderes Gerät übertragen. Fotos aus dem Tagebuch sind in der Sicherung nicht enthalten.</p>
         <div className="row wrap">
           <button className="btn primary" onClick={exportData}>Sicherung speichern</button>
           <button className="btn secondary" onClick={() => file.current?.click()}>Sicherung laden</button>

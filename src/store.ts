@@ -6,7 +6,9 @@ export type LatLng = [number, number];
 export type ObjKind = 'beet' | 'hochbeet' | 'topf' | 'balkonkiste' | 'glashaus' | 'baum' | 'strauch' | 'haus' | 'huette' | 'hecke' | 'kompost';
 
 export interface Planting { id: string; plant: string; share: number }
-export interface LogEntry { date: string; text: string }
+export interface LogEntry { date: string; text: string; photo?: string }
+export interface Harvest { date: string; plant: string; amount: number; unit: string }
+export interface Seed { id: string; plant: string; variety: string; amount: string; until?: number }
 
 export interface GardenObject {
   id: string;
@@ -27,6 +29,7 @@ export interface GardenObject {
   plantedYear?: number;
   form?: string;
   log?: LogEntry[];
+  harvests?: Harvest[];
 }
 
 export interface Area { id: string; name: string; boundary: LatLng[]; horizon?: Horizon }
@@ -47,6 +50,7 @@ export interface State {
   objects: GardenObject[];
   done: Record<string, number>;
   prefs: { likes: string[]; dislikes: string[] };
+  seeds?: Seed[];
 }
 
 export interface KindInfo { label: string; round: boolean; w: number; l: number; fill: string; plantable: boolean; height?: number; tree?: boolean; container?: boolean; tap?: boolean; mount?: number }
