@@ -73,6 +73,9 @@ export function suggestFor(state: State, obj: GardenObject, ctx = planningContex
   const own = plantingsOf(obj, year).map((p) => p.plant);
   const nb = neighbours(state, obj).flatMap((n) => plantingsOf(n, year).map((p) => ({ plant: p.plant, bed: n.name })));
   const prevStark = prev.some((p) => p.feeder === 'stark');
+  // Was steht in diesem Jahr schon in anderen Beeten? Für mehr Abwechslung leicht abwerten
+  const elsewhere = new Map<string, string>();
+  for (const o of state.objects) if (o.id !== obj.id) for (const p of plantingsOf(o, year)) if (!elsewhere.has(p.plant)) elsewhere.set(p.plant, o.name);
   const out: Suggestion[] = [];
 
   for (const p of PLANTS) {
@@ -104,6 +107,7 @@ export function suggestFor(state: State, obj: GardenObject, ctx = planningContex
       if (rel === 'good' && nbGood < 2) { nbGood++; score += 0.75; reasons.push(`Guter Nachbar für ${PLANT_BY_ID[n.plant].name} (${n.bed}).`); }
       if (rel === 'bad') { score -= 1.5; warnings.push(`${PLANT_BY_ID[n.plant].name} im Nachbarbeet (${n.bed}) passt nicht dazu.`); }
     }
+    if (elsewhere.has(p.id)) { score -= 1.5; warnings.push(`Steht dieses Jahr schon in ${elsewhere.get(p.id)}.`); }
     if (state.prefs.likes.includes(p.id)) { score += 2; reasons.push('Steht auf deiner Liste „Mag ich“.'); }
     if (p.kind === 'gemuese') score += 0.5;
     if (sun === 'voll' && p.sun[0] === 'voll') score += 0.25;
@@ -120,7 +124,7 @@ export const maxCrops = (obj: GardenObject) => (obj.kind === 'topf' ? 2 : obj.l 
 export interface PlanItem { plant: Plant; share: number; why: string }
 
 /** Beetplan: baut auf dem auf, was schon im Beet steht. Leeres Beet: Hauptkultur plus Partner aus anderen Familien. */
-export function bedPlan(state: State, obj: GardenObject, ctx = planningContext()): PlanItem[] {
+export function bedPlan(state: State, obj: GardenObject, ctx = planningContext(), variant = 0): PlanItem[] {
   const existing = plantingsOf(obj, ctx.year).map((p) => PLANT_BY_ID[p.plant]).filter(Boolean);
   const maxItems = maxCrops(obj);
   if (existing.length >= maxItems) return [];
@@ -128,7 +132,8 @@ export function bedPlan(state: State, obj: GardenObject, ctx = planningContext()
   const chosen: Plant[] = [...existing];
   const out: PlanItem[] = [];
   if (!chosen.length) {
-    const main = sug.find((s) => s.plant.kind === 'gemuese');
+    const mains = sug.filter((s) => s.plant.kind === 'gemuese').slice(0, 8);
+    const main = mains[variant % Math.max(1, mains.length)];
     if (!main) return [];
     chosen.push(main.plant);
     out.push({ plant: main.plant, share: 2, why: 'Hauptkultur, passt am besten an diese Stelle' });
@@ -136,6 +141,7 @@ export function bedPlan(state: State, obj: GardenObject, ctx = planningContext()
   for (const s of sug) {
     if (chosen.length >= maxItems) break;
     const p = s.plant;
+    if (s.score < 0) continue;
     if (chosen.some((c) => c.id === p.id || c.family === p.family)) continue;
     if (chosen.some((c) => relation(c.id, p.id) === 'bad')) continue;
     const friends = chosen.filter((c) => relation(c.id, p.id) === 'good');

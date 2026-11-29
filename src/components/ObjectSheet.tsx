@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { KINDS, duplicateObject, plantingsOf, removeObject, rotateObject, setPlantings, uid, updateObject, type GardenObject, type Planting, type State } from '../store';
-import { PLANTS, PLANT_BY_ID, SUN_LABEL, FEEDER_LABEL, familyColor, type Sun } from '../data/plants';
+import { PLANTS, PLANT_BY_ID, SUN_LABEL, FEEDER_LABEL, familyColor, type PlantKind, type Sun } from '../data/plants';
 import { TREES, TREE_BY_ID, TREE_FORMS } from '../data/trees';
 import { monthRange } from '../data/monthly';
 import { bedPlan, checkBed, maxCrops, planningContext, relation, suggestFor, timingText, type PlanItem } from '../logic/garden';
@@ -233,11 +233,20 @@ function Suggestions({ state, obj, year, onAdd, onRemove, onPlan }: { state: Sta
   const base = planningContext();
   const ctx = year === base.year ? base : { year, window: year > new Date().getFullYear() ? [2, 3, 4, 5] : base.window, label: `für die Saison ${year}` };
   const sug = suggestFor(state, obj, ctx);
-  const plan = bedPlan(state, obj, ctx);
+  const [variant, setVariant] = useState(0);
+  const plan = bedPlan(state, obj, ctx, variant);
   const own = plantingsOf(obj, year).map((p) => p.plant);
+  const [filter, setFilter] = useState<'alle' | PlantKind>('alle');
+  const [showAll, setShowAll] = useState(false);
   const prev = plantingsOf(obj, year - 1).map((p) => PLANT_BY_ID[p.plant]?.name).filter(Boolean);
   // Reihenfolge beim Öffnen merken, damit die Liste beim Hinzufügen nicht springt
-  const [order] = useState(() => sug.slice(0, 12).map((s) => s.plant.id));
+  // Abwechslung: höchstens zwei Pflanzen pro Familie unter den ersten Vorschlägen
+  const order = useMemo(() => {
+    const list = sug.filter((s) => filter === 'alle' || s.plant.kind === filter);
+    const first: typeof list = [], rest: typeof list = [], perFam = new Map<string, number>();
+    for (const s of list) { const n = perFam.get(s.plant.family) ?? 0; if (n < 2) { first.push(s); perFam.set(s.plant.family, n + 1); } else rest.push(s); }
+    return [...first, ...rest].slice(0, showAll ? 999 : 12).map((s) => s.plant.id);
+  }, [filter, showAll]); // eslint-disable-line
   const byId = new Map(sug.map((s) => [s.plant.id, s]));
   return <>
     <div className="note info">
@@ -255,12 +264,19 @@ function Suggestions({ state, obj, year, onAdd, onRemove, onPlan }: { state: Sta
             <span className="dot" style={{ background: familyColor(p.plant.family) }} />
             <span><strong>{p.plant.name}</strong> · {p.why}</span>
           </div>))}</div>
-        <button className="btn primary" onClick={() => onPlan(plan)}>{own.length ? 'Ergänzung übernehmen' : 'Beetplan übernehmen'}</button>
+        <div className="row">
+          <button className="btn primary grow" onClick={() => onPlan(plan)}>{own.length ? 'Ergänzung übernehmen' : 'Beetplan übernehmen'}</button>
+          {!own.length && <button className="btn secondary" onClick={() => setVariant(variant + 1)}>Anderer Vorschlag</button>}
+        </div>
       </>}
       {plan.length === 0 && own.length > 0 && <p className="small muted">{own.length >= maxCrops(obj) ? 'Das Beet ist mit diesen Kulturen gut gefüllt.' : 'Keine weitere Kultur passt gut zu allen, die schon drin sind.'}</p>}
     </div>
     {order.length === 0 && <div className="note info">Für diese Stelle und Zeit passt gerade nichts. Prüfe die Sonneneinstellung oder plane die nächste Saison.</div>}
-    {order.length > 0 && <div className="section-title">Einzeln auswählen</div>}
+    <div className="section-title">Einzeln auswählen</div>
+    <div className="chips" role="group" aria-label="Art">
+      {([['alle', 'Alle'], ['gemuese', 'Gemüse'], ['kraut', 'Kräuter'], ['blume', 'Blumen'], ['obst', 'Obst']] as const).map(([id, l]) =>
+        <button key={id} className="chip" aria-pressed={filter === id} onClick={() => setFilter(id)}>{l}</button>)}
+    </div>
     <div className="list">
       {order.map((id) => {
         const inBed = own.includes(id);
@@ -280,5 +296,6 @@ function Suggestions({ state, obj, year, onAdd, onRemove, onPlan }: { state: Sta
           </div>);
       })}
     </div>
+    {!showAll && sug.filter((s) => filter === 'alle' || s.plant.kind === filter).length > 12 && <button className="btn secondary" onClick={() => setShowAll(true)}>Alle {sug.filter((s) => filter === 'alle' || s.plant.kind === filter).length} passenden anzeigen</button>}
   </>;
 }
