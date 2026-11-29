@@ -2,7 +2,7 @@ import { PLANTS, PLANT_BY_ID, type Plant } from '../data/plants';
 import { TREE_BY_ID } from '../data/trees';
 import { MONTHLY, MONTH_NAMES, monthRange } from '../data/monthly';
 import { KINDS, plantingsOf, type GardenObject, type Planting, type State } from '../store';
-import { gapBetween } from '../geo';
+import { gapBetween, polygonArea } from '../geo';
 import { effectiveSun } from './sun';
 
 // ---------- Zeiträume ----------
@@ -22,6 +22,27 @@ export const overlaps = (a: Period, b: Period) => a.from <= b.to && b.from <= a.
 export const activeIn = (list: Planting[], month: number) => list.filter((p) => { const r = periodOf(p); return month >= r.from && month <= r.to; });
 /** Bezugsmonat für die Kartenansicht: im laufenden Jahr der aktuelle Monat, sonst der Hochsommer */
 export const refMonth = (year: number, now = new Date()) => (year === now.getFullYear() ? now.getMonth() + 1 : 7);
+
+// ---------- Mengen ----------
+/** Fläche eines Objekts in m² */
+export function objArea(o: GardenObject): number {
+  if (o.poly) return polygonArea(o.poly);
+  if (KINDS[o.kind].round) return Math.PI * (o.w / 2) ** 2;
+  return o.w * o.l;
+}
+/** Ungefähre Anzahl Pflanzen und Samen für eine Pflanzung (aus Fläche, Anteil und Pflanzabstand) */
+export function amountFor(o: GardenObject, pl: Planting, all: Planting[]): { plants: number; seeds: number; direct: boolean } | null {
+  const p = PLANT_BY_ID[pl.plant];
+  if (!p) return null;
+  const per = periodOf(pl);
+  const same = all.filter((q) => overlaps(periodOf(q), per));
+  const total = same.reduce((a, q) => a + q.share, 0) || 1;
+  const area = objArea(o) * (pl.share / total);
+  const each = (p.spacing[0] * p.spacing[1]) / 10000;
+  const plants = Math.max(1, Math.round(area / each));
+  const direct = !!p.sow?.length && !p.pre?.length; // direkt ins Beet gesät
+  return { plants, seeds: Math.ceil(plants * (direct ? 1.5 : 1.3)), direct };
+}
 
 // ---------- Mischkultur ----------
 export type Rel = 'good' | 'bad' | null;
@@ -225,6 +246,11 @@ export function tasksForMonth(state: State, month: number, year: number): Task[]
         const nearStart = month >= per.from - (pl.from ? 0 : 2) && month <= per.from + 1;
         if (pl.origin !== undefined) { if (p.harvest.includes(month)) out.push({ id: `${o.id}:${pl.id}:harvest:${year}-${month}`, title: `${vname} ernten`, detail: `Erntezeit in ${o.name}.`, objectId: o.id, group: 'beet' }); continue; }
         if (p.pre?.includes(month) && month <= per.from) out.push({ id: `${o.id}:${pl.id}:pre:${year}`, title: `${vname} vorziehen`, detail: `Auf der Fensterbank anziehen für ${o.name}.`, objectId: o.id, group: 'beet' });
+        if (p.pre?.length && !p.perennial) {
+          const preStart = Math.min(...p.pre.filter((m) => m <= per.from).concat(p.pre[0]));
+          if (month === preStart + 1 && month < per.from) out.push({ id: `${o.id}:${pl.id}:pik:${year}`, title: `${vname} pikieren`, detail: `Sobald die ersten echten Blätter da sind, einzeln in Töpfe setzen (für ${o.name}).`, objectId: o.id, group: 'beet' });
+          if (month === per.from && p.plant?.includes(month)) out.push({ id: `${o.id}:${pl.id}:abh:${year}`, title: `${vname} abhärten`, detail: 'Eine Woche vor dem Auspflanzen tagsüber ins Freie stellen, zuerst im Schatten, nachts wieder herein.', objectId: o.id, group: 'beet' });
+        }
         if (p.sow?.includes(month) && nearStart) out.push({ id: `${o.id}:${pl.id}:sow:${year}`, title: `${vname} säen`, detail: `In ${o.name}. Abstand ${p.spacing[0]} × ${p.spacing[1]} cm.`, objectId: o.id, group: 'beet' });
         if (p.plant?.includes(month) && !p.perennial && nearStart) out.push({ id: `${o.id}:${pl.id}:plant:${year}`, title: `${vname} auspflanzen`, detail: `In ${o.name}. Abstand ${p.spacing[0]} × ${p.spacing[1]} cm.`, objectId: o.id, group: 'beet' });
         if (p.harvest.includes(month) && month >= per.from && month <= per.to) out.push({ id: `${o.id}:${pl.id}:harvest:${year}-${month}`, title: `${vname} ernten`, detail: `Erntezeit in ${o.name}.`, objectId: o.id, group: 'beet' });

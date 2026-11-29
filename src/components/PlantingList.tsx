@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { endPerennial, type GardenObject, type Planting } from '../store';
 import { FEEDER_LABEL, PLANT_BY_ID, familyColor } from '../data/plants';
 import { MONTH_NAMES, monthRange } from '../data/monthly';
-import { periodOf } from '../logic/garden';
+import { amountFor, periodOf } from '../logic/garden';
 
 const SHORT = MONTH_NAMES.map((m) => m.slice(0, 3));
 
@@ -35,6 +35,7 @@ export function PlantingList({ obj, list, year, round, save }: Props) {
                 <div style={{ fontWeight: 600 }}>{p?.name ?? pl.plant}{pl.variety ? ` ‘${pl.variety}’` : ''}</div>
                 <div className="small muted">{carried ? `mehrjährig, im Beet seit ${pl.origin}` : `${monthRange(Array.from({ length: per.to - per.from + 1 }, (_, i) => per.from + i))}${p ? ` · ${FEEDER_LABEL[p.feeder]}` : ''}`}</div>
                 <MonthBar from={per.from} to={per.to} color={color} />
+                {!carried && (() => { const a = amountFor(obj, pl, list); return a && <div className="small muted" style={{ marginTop: 4 }}>ca. {a.plants} {a.plants === 1 ? 'Pflanze' : 'Pflanzen'} · {a.direct ? `${a.seeds} Samen direkt säen` : p?.pre?.length ? `${a.seeds} Samen vorziehen` : 'als Jungpflanze setzen'}</div>; })()}
               </div>
               <button className="iconbtn" aria-expanded={isOpen} aria-label={`${p?.name} bearbeiten`} onClick={() => setOpen(isOpen ? null : pl.id)}>{isOpen ? '▴' : '✎'}</button>
             </div>

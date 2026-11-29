@@ -2,6 +2,8 @@ import { toggleDone, type State } from '../store';
 import { tasksForMonth, type Task } from '../logic/garden';
 import { MONTH_NAMES } from '../data/monthly';
 import { BackupReminder } from './Snackbar';
+import { SeedlingPlan, YearPlan } from './Planner';
+import { useState } from 'react';
 import { dayName, useWeather, weatherHints, weatherLabel } from '../logic/weather';
 
 function WeatherCard({ state }: { state: State }) {
@@ -65,9 +67,17 @@ export function TasksView({ state, onShow }: Props) {
   const now = new Date();
   const m = now.getMonth() + 1, y = now.getFullYear();
   const nm = (m % 12) + 1, ny = m === 12 ? y + 1 : y;
+  const [mode, setMode] = useState<'liste' | 'jahr' | 'anzucht'>('liste');
+  const modes: [typeof mode, string][] = [['liste', 'Aufgaben'], ['jahr', 'Jahresplan'], ['anzucht', 'Anzucht']];
+  const head = <>
+    <h1 style={{ fontSize: 26 }}>Planen</h1>
+    <div className="chips" role="tablist">{modes.map(([id, l]) => <button key={id} role="tab" className="chip" aria-selected={mode === id} aria-pressed={mode === id} onClick={() => setMode(id)}>{l}</button>)}</div>
+  </>;
+  if (mode === 'jahr') return <div className="scroll">{head}<YearPlan state={state} onShow={(id) => onShow(id)} /></div>;
+  if (mode === 'anzucht') return <div className="scroll">{head}<SeedlingPlan state={state} onShow={(id) => onShow(id)} /></div>;
   return (
     <div className="scroll">
-      <h1 style={{ fontSize: 26 }}>Aufgaben</h1>
+      {head}
       <BackupReminder state={state} />
       <WeatherCard state={state} />
       {state.objects.length === 0 && <div className="note info">Lege auf der Karte Beete und Obstbäume an, dann erscheinen hier die passenden Arbeiten.</div>}

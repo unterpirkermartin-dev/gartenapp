@@ -50,7 +50,7 @@ export default function App() {
   const openCount = tasksForMonth(state, now.getMonth() + 1, now.getFullYear()).filter((t) => !state.done[t.id] && t.action !== 'suggest').length;
   const obj = objs.find((o) => o.id === selected);
 
-  const labels: Record<Tab, string> = { karte: 'Karte', aufgaben: 'Aufgaben', pflanzen: 'Pflanzen', mehr: 'Mehr' };
+  const labels: Record<Tab, string> = { karte: 'Karte', aufgaben: 'Planen', pflanzen: 'Pflanzen', mehr: 'Mehr' };
   return (
     <div className="app">
       <div className={tab === 'karte' ? 'screen' : 'hidden'}>
