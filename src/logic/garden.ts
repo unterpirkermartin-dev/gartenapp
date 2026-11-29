@@ -114,24 +114,34 @@ export function suggestFor(state: State, obj: GardenObject, ctx = planningContex
   return out.sort((a, b) => b.score - a.score);
 }
 
-/** Beetplan: eine Hauptkultur und passende Partner aus anderen Familien */
-export function bedPlan(state: State, obj: GardenObject, ctx = planningContext()): { plant: Plant; share: number }[] {
-  const sug = suggestFor(state, obj, ctx).filter((s) => s.score > -1 && !s.plant.perennial);
-  const main = sug.find((s) => s.plant.kind === 'gemuese');
-  if (!main) return [];
-  const chosen = [main.plant];
+export interface PlanItem { plant: Plant; share: number; why: string }
+
+/** Beetplan: baut auf dem auf, was schon im Beet steht. Leeres Beet: Hauptkultur plus Partner aus anderen Familien. */
+export function bedPlan(state: State, obj: GardenObject, ctx = planningContext()): PlanItem[] {
+  const existing = plantingsOf(obj, ctx.year).map((p) => PLANT_BY_ID[p.plant]).filter(Boolean);
   const maxItems = obj.kind === 'topf' ? 2 : obj.l * obj.w < 2 ? 3 : 4;
+  if (existing.length >= maxItems) return [];
+  const sug = suggestFor(state, obj, ctx).filter((s) => s.score > -1 && !s.plant.perennial);
+  const chosen: Plant[] = [...existing];
+  const out: PlanItem[] = [];
+  if (!chosen.length) {
+    const main = sug.find((s) => s.plant.kind === 'gemuese');
+    if (!main) return [];
+    chosen.push(main.plant);
+    out.push({ plant: main.plant, share: 2, why: 'Hauptkultur, passt am besten an diese Stelle' });
+  }
   for (const s of sug) {
     if (chosen.length >= maxItems) break;
     const p = s.plant;
     if (chosen.some((c) => c.id === p.id || c.family === p.family)) continue;
     if (chosen.some((c) => relation(c.id, p.id) === 'bad')) continue;
-    if (!chosen.some((c) => relation(c.id, p.id) === 'good')) continue;
-    const herbs = chosen.filter((c) => c.kind !== 'gemuese').length;
-    if (p.kind !== 'gemuese' && herbs >= 1) continue;
+    const friends = chosen.filter((c) => relation(c.id, p.id) === 'good');
+    if (!friends.length) continue;
+    if (p.kind !== 'gemuese' && chosen.some((c) => c.kind !== 'gemuese')) continue; // höchstens ein Kraut bzw. eine Blume
     chosen.push(p);
+    out.push({ plant: p, share: p.kind === 'gemuese' ? 1.5 : 0.5, why: `passt zu ${friends.map((f) => f.name).join(', ')}` });
   }
-  return chosen.map((p, i) => ({ plant: p, share: i === 0 ? 2 : p.kind === 'gemuese' ? 1.5 : 0.5 }));
+  return out;
 }
 
 // ---------- Aufgaben ----------

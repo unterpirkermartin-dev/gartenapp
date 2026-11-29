@@ -3,7 +3,7 @@ import { KINDS, duplicateObject, plantingsOf, removeObject, rotateObject, setPla
 import { PLANTS, PLANT_BY_ID, SUN_LABEL, FEEDER_LABEL, familyColor, type Sun } from '../data/plants';
 import { TREES, TREE_BY_ID, TREE_FORMS } from '../data/trees';
 import { monthRange } from '../data/monthly';
-import { bedPlan, checkBed, planningContext, relation, suggestFor } from '../logic/garden';
+import { bedPlan, checkBed, planningContext, relation, suggestFor, timingText, type PlanItem } from '../logic/garden';
 import { local, offset, polygonArea, polyPerp, rotatePts } from '../geo';
 import { effectiveSun, horizonFor, sunCategory } from '../logic/sun';
 
@@ -76,7 +76,7 @@ export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, open
   );
 
   if (view === 'add') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body"><PlantPicker list={list} onPick={(id) => { addPlant(id); setView('main'); }} pot={obj.kind === 'topf'} /></div></div>;
-  if (view === 'suggest') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body"><Suggestions state={state} obj={obj} year={year} onAdd={addPlant} onPlan={(items) => { save([...list, ...items.filter((i) => !list.some((p) => p.plant === i.plant.id)).map((i) => ({ id: uid(), plant: i.plant.id, share: i.share }))]); setView('main'); }} /></div></div>;
+  if (view === 'suggest') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body"><Suggestions state={state} obj={obj} year={year} onAdd={addPlant} onRemove={(id) => save(list.filter((p) => p.plant !== id))} onPlan={(items) => save([...list, ...items.filter((i) => !list.some((p) => p.plant === i.plant.id)).map((i) => ({ id: uid(), plant: i.plant.id, share: i.share }))])} /></div></div>;
 
   // Neben dem Original ablegen, quer zur Länge versetzt
   const copySpot = () => {
@@ -228,37 +228,56 @@ function PlantPicker({ list, onPick, pot }: { list: Planting[]; onPick: (id: str
   </>;
 }
 
-function Suggestions({ state, obj, year, onAdd, onPlan }: { state: State; obj: GardenObject; year: number; onAdd: (id: string) => void; onPlan: (items: { plant: (typeof PLANTS)[number]; share: number }[]) => void }) {
+function Suggestions({ state, obj, year, onAdd, onRemove, onPlan }: { state: State; obj: GardenObject; year: number; onAdd: (id: string) => void; onRemove: (id: string) => void; onPlan: (items: PlanItem[]) => void }) {
   const base = planningContext();
   const ctx = year === base.year ? base : { year, window: year > new Date().getFullYear() ? [2, 3, 4, 5] : base.window, label: `für die Saison ${year}` };
   const sug = suggestFor(state, obj, ctx);
   const plan = bedPlan(state, obj, ctx);
   const own = plantingsOf(obj, year).map((p) => p.plant);
   const prev = plantingsOf(obj, year - 1).map((p) => PLANT_BY_ID[p.plant]?.name).filter(Boolean);
+  // Reihenfolge beim Öffnen merken, damit die Liste beim Hinzufügen nicht springt
+  const [order] = useState(() => sug.slice(0, 12).map((s) => s.plant.id));
+  const byId = new Map(sug.map((s) => [s.plant.id, s]));
   return <>
     <div className="note info">
       {SUN_LABEL[effectiveSun(state, obj).sun]} · {prev.length ? `Vorjahr: ${prev.join(', ')}` : 'Vorjahr: nichts eingetragen'} · Pflanzzeiten {ctx.label}
     </div>
-    {plan.length > 0 && <div className="card">
-      <div style={{ fontWeight: 600 }}>Beetplan-Vorschlag</div>
-      <p className="small muted">Eine Hauptkultur und Partner, die sich gut vertragen.</p>
-      <div className="chips">{plan.map((p) => <span key={p.plant.id} className="tag good">{p.plant.name}</span>)}</div>
-      <button className="btn primary" onClick={() => onPlan(plan)}>Beetplan übernehmen</button>
-    </div>}
-    {sug.length === 0 && <div className="note info">Für diese Stelle und Zeit passt gerade nichts. Prüfe die Sonneneinstellung oder plane die nächste Saison.</div>}
+    <div className="card">
+      <div style={{ fontWeight: 600 }}>Im Beet ({year})</div>
+      {own.length ? <div className="chips">{own.map((id) => (
+        <button key={id} className="chip" aria-label={`${PLANT_BY_ID[id]?.name} entfernen`} onClick={() => onRemove(id)}>{PLANT_BY_ID[id]?.name} ×</button>
+      ))}</div> : <p className="small muted">Noch leer.</p>}
+      {plan.length > 0 && <>
+        <div style={{ fontWeight: 600, marginTop: 6 }}>{own.length ? 'Passende Ergänzung' : 'Beetplan-Vorschlag'}</div>
+        <div className="list">{plan.map((p) => (
+          <div key={p.plant.id} className="row small" style={{ padding: '4px 0' }}>
+            <span className="dot" style={{ background: familyColor(p.plant.family) }} />
+            <span><strong>{p.plant.name}</strong> · {p.why}</span>
+          </div>))}</div>
+        <button className="btn primary" onClick={() => onPlan(plan)}>{own.length ? 'Ergänzung übernehmen' : 'Beetplan übernehmen'}</button>
+      </>}
+      {plan.length === 0 && own.length > 0 && <p className="small muted">{own.length >= (obj.kind === 'topf' ? 2 : obj.l * obj.w < 2 ? 3 : 4) ? 'Das Beet ist mit diesen Kulturen gut gefüllt.' : 'Keine weitere Kultur passt gut zu allen, die schon drin sind.'}</p>}
+    </div>
+    {order.length === 0 && <div className="note info">Für diese Stelle und Zeit passt gerade nichts. Prüfe die Sonneneinstellung oder plane die nächste Saison.</div>}
+    {order.length > 0 && <div className="section-title">Einzeln auswählen</div>}
     <div className="list">
-      {sug.slice(0, 12).map((s) => (
-        <div key={s.plant.id} className="list-item">
-          <span className="dot" style={{ background: familyColor(s.plant.family), marginTop: 5 }} />
-          <div className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <div style={{ fontWeight: 600 }}>{s.plant.name} <span className="small muted">· {FEEDER_LABEL[s.plant.feeder]}</span></div>
-            <div className="small muted">{s.timing}</div>
-            {s.reasons.map((r, i) => <div key={i} className="small" style={{ color: 'var(--green)' }}>✓ {r}</div>)}
-            {s.warnings.map((r, i) => <div key={i} className="small" style={{ color: 'var(--red)' }}>! {r}</div>)}
-          </div>
-          {own.includes(s.plant.id) ? <span className="tag good">drin</span> : <button className="btn small outline" onClick={() => onAdd(s.plant.id)}>Hinzufügen</button>}
-        </div>
-      ))}
+      {order.map((id) => {
+        const inBed = own.includes(id);
+        const s = byId.get(id);
+        const p = PLANT_BY_ID[id];
+        return (
+          <div key={id} className="list-item" style={inBed ? { opacity: 0.75 } : undefined}>
+            <span className="dot" style={{ background: familyColor(p.family), marginTop: 5 }} />
+            <div className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div style={{ fontWeight: 600 }}>{p.name} <span className="small muted">· {FEEDER_LABEL[p.feeder]}</span></div>
+              <div className="small muted">{timingText(p)}</div>
+              {!inBed && s?.reasons.map((r, i) => <div key={i} className="small" style={{ color: 'var(--green)' }}>✓ {r}</div>)}
+              {!inBed && s?.warnings.map((r, i) => <div key={i} className="small" style={{ color: 'var(--red)' }}>! {r}</div>)}
+            </div>
+            {inBed ? <button className="btn small secondary" onClick={() => onRemove(id)}>Im Beet ✓</button>
+              : <button className="btn small outline" onClick={() => onAdd(id)}>Hinzufügen</button>}
+          </div>);
+      })}
     </div>
   </>;
 }
