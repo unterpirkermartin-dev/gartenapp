@@ -19,6 +19,7 @@ export interface GardenObject {
   poly?: LatLng[]; // frei gezeichnete Form (ersetzt Rechteck)
   height?: number;
   sun?: Sun;
+  sunManual?: boolean; // true = von Hand gewählt, sonst gilt der Wert der Sonnenkarte
   plantings?: Record<string, Planting[]>; // Jahr -> Bepflanzung
   species?: string;
   variety?: string;

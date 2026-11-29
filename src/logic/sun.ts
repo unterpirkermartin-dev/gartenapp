@@ -1,6 +1,7 @@
 import * as SunCalc from 'suncalc';
-import { KINDS, type GardenObject, type LatLng } from '../store';
-import { rectCorners } from '../geo';
+import { KINDS, getAreas, type GardenObject, type LatLng, type State } from '../store';
+import type { Sun } from '../data/plants';
+import { centroid, dist, rectCorners } from '../geo';
 import { horizonAt, type Horizon } from './horizon';
 
 // Rechnen in Metern (x = Ost, y = Nord) relativ zu einem Ursprung
@@ -157,4 +158,31 @@ export function gridImage(g: SunGrid): { url: string; bounds: [LatLng, LatLng] }
   ctx.putImageData(img, 0, 0);
   const sw = toLL(g.origin, [g.x0, g.y0]), ne = toLL(g.origin, [g.x0 + g.nx * g.cell, g.y0 + g.ny * g.cell]);
   return { url: c.toDataURL(), bounds: [sw, ne] };
+}
+
+/** Horizont der nächstgelegenen Gartenfläche */
+export function horizonFor(state: State, obj: GardenObject): Horizon | undefined {
+  const areas = state.garden ? getAreas(state.garden).filter((a) => a.horizon) : [];
+  return areas.sort((a, b) => dist(centroid(a.boundary), obj.center) - dist(centroid(b.boundary), obj.center))[0]?.horizon;
+}
+
+// Zwischenspeicher, damit nicht bei jedem Zeichnen neu gerechnet wird
+let cacheKey: unknown = null;
+const cache = new Map<string, number | null>();
+/** Berechnete Sonnenstunden (Mai–August) eines Beets, oder null ohne Schattenwerfer und Horizont */
+export function computedSunHours(state: State, obj: GardenObject): number | null {
+  if (cacheKey !== state.objects || cache.size > 500) { cache.clear(); cacheKey = state.objects; }
+  const key = obj.id + (state.garden ? getAreas(state.garden).map((a) => a.horizon?.at ?? '').join() : '');
+  if (cache.has(key)) return cache.get(key)!;
+  const horizon = horizonFor(state, obj);
+  const hasCasters = state.objects.some((o) => o.height && o.id !== obj.id);
+  const v = hasCasters || horizon ? bedSunHours(obj, state.objects, horizon) : null;
+  cache.set(key, v);
+  return v;
+}
+/** Sonne, die für Vorschläge gilt: von Hand gewählt, sonst laut Sonnenkarte */
+export function effectiveSun(state: State, obj: GardenObject): { sun: Sun; auto: boolean; hours: number | null } {
+  const hours = computedSunHours(state, obj);
+  if (obj.sunManual || hours === null) return { sun: obj.sun ?? 'voll', auto: false, hours };
+  return { sun: sunCategory(hours), auto: true, hours };
 }

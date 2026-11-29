@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
-import { KINDS, getAreas, duplicateObject, plantingsOf, removeObject, rotateObject, setPlantings, uid, updateObject, type GardenObject, type Planting, type State } from '../store';
+import { KINDS, duplicateObject, plantingsOf, removeObject, rotateObject, setPlantings, uid, updateObject, type GardenObject, type Planting, type State } from '../store';
 import { PLANTS, PLANT_BY_ID, SUN_LABEL, FEEDER_LABEL, familyColor, type Sun } from '../data/plants';
 import { TREES, TREE_BY_ID, TREE_FORMS } from '../data/trees';
 import { monthRange } from '../data/monthly';
 import { bedPlan, checkBed, planningContext, relation, suggestFor } from '../logic/garden';
-import { centroid, dist, local, offset, polygonArea, polyPerp, rotatePts } from '../geo';
-import { bedSunHours, sunCategory } from '../logic/sun';
+import { local, offset, polygonArea, polyPerp, rotatePts } from '../geo';
+import { effectiveSun, horizonFor, sunCategory } from '../logic/sun';
 
 interface Props { state: State; obj: GardenObject; onClose: () => void; onSelect: (id: string) => void; year: number; setYear: (y: number) => void; openSuggest?: boolean }
 
@@ -85,10 +85,8 @@ export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, open
     return k.round ? offset(obj.center, gap, 0) : local(obj, gap, 0);
   };
   const conflicts = k.plantable ? checkBed(state, obj, year) : [];
-  const hasCasters = state.objects.some((o) => o.height && o.id !== obj.id);
-  const areasH = state.garden ? getAreas(state.garden).filter((a) => a.horizon) : [];
-  const horizon = areasH.sort((a, b) => dist(centroid(a.boundary), obj.center) - dist(centroid(b.boundary), obj.center))[0]?.horizon;
-  const sunH = k.plantable && (hasCasters || horizon) ? bedSunHours(obj, state.objects, horizon) : null;
+  const eff = k.plantable ? effectiveSun(state, obj) : null;
+  const sunH = eff?.hours ?? null;
   const sunCat = sunH !== null ? sunCategory(sunH) : null;
   const species = obj.species ? TREE_BY_ID[obj.species] : undefined;
 
@@ -128,13 +126,15 @@ export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, open
           </div>
           <div className="field">
             <label className="label" htmlFor="sun">Sonne an dieser Stelle</label>
-            <select id="sun" className="input" value={obj.sun ?? 'voll'} onChange={(e) => set({ sun: e.target.value as Sun })}>
-              {(Object.keys(SUN_LABEL) as Sun[]).map((s) => <option key={s} value={s}>{SUN_LABEL[s]}</option>)}
+            <select id="sun" className="input" value={eff?.auto ? 'auto' : obj.sun ?? 'voll'}
+              onChange={(e) => e.target.value === 'auto' ? set({ sunManual: false }) : set({ sun: e.target.value as Sun, sunManual: true })}>
+              {sunCat && <option value="auto">Automatisch laut Sonnenkarte ({SUN_LABEL[sunCat].split(' (')[0]})</option>}
+              {(Object.keys(SUN_LABEL) as Sun[]).map((s) => <option key={s} value={s}>{SUN_LABEL[s]}{sunCat ? ' (von Hand)' : ''}</option>)}
             </select>
           </div>
-          {sunH !== null && sunCat && <div className={`note ${sunCat === (obj.sun ?? 'voll') ? 'good' : 'info'}`}>
-            <div>Laut Sonnenkarte: <strong>Ø {(Math.round(sunH * 10) / 10).toLocaleString('de-AT')} Std. Sonne</strong> pro Tag von Mai bis August{horizon ? ' (mit Bergen)' : ''}, also {SUN_LABEL[sunCat].split(' (')[0].toLowerCase()}.</div>
-            {sunCat !== (obj.sun ?? 'voll') && <button className="btn small primary" style={{ marginTop: 8 }} onClick={() => set({ sun: sunCat })}>Übernehmen</button>}
+          {sunH !== null && sunCat && <div className={`note ${eff?.auto || sunCat === obj.sun ? 'good' : 'info'}`}>
+            Laut Sonnenkarte: <strong>Ø {(Math.round(sunH * 10) / 10).toLocaleString('de-AT')} Std. Sonne</strong> pro Tag von Mai bis August{horizonFor(state, obj) ? ' (mit Bergen)' : ''}, also {SUN_LABEL[sunCat].split(' (')[0].toLowerCase()}.
+            {eff?.auto ? ' Wird automatisch aktualisiert, wenn du das Beet verschiebst.' : ' Du hast die Sonne von Hand festgelegt, die Vorschläge nutzen deinen Wert.'}
           </div>}
         </>}
 
@@ -237,7 +237,7 @@ function Suggestions({ state, obj, year, onAdd, onPlan }: { state: State; obj: G
   const prev = plantingsOf(obj, year - 1).map((p) => PLANT_BY_ID[p.plant]?.name).filter(Boolean);
   return <>
     <div className="note info">
-      {SUN_LABEL[obj.sun ?? 'voll']} · {prev.length ? `Vorjahr: ${prev.join(', ')}` : 'Vorjahr: nichts eingetragen'} · Pflanzzeiten {ctx.label}
+      {SUN_LABEL[effectiveSun(state, obj).sun]} · {prev.length ? `Vorjahr: ${prev.join(', ')}` : 'Vorjahr: nichts eingetragen'} · Pflanzzeiten {ctx.label}
     </div>
     {plan.length > 0 && <div className="card">
       <div style={{ fontWeight: 600 }}>Beetplan-Vorschlag</div>

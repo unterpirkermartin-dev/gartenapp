@@ -3,6 +3,7 @@ import { TREE_BY_ID } from '../data/trees';
 import { MONTHLY, MONTH_NAMES, monthRange } from '../data/monthly';
 import { KINDS, plantingsOf, type GardenObject, type State } from '../store';
 import { gapBetween } from '../geo';
+import { effectiveSun } from './sun';
 
 // ---------- Mischkultur ----------
 export type Rel = 'good' | 'bad' | null;
@@ -65,7 +66,7 @@ export function timingText(p: Plant): string {
 
 export function suggestFor(state: State, obj: GardenObject, ctx = planningContext()): Suggestion[] {
   const { year, window } = ctx;
-  const sun = obj.sun ?? 'voll';
+  const sun = effectiveSun(state, obj).sun;
   const isPot = obj.kind === 'topf';
   const prev = plantingsOf(obj, year - 1).map((p) => PLANT_BY_ID[p.plant]).filter(Boolean);
   const prev2 = plantingsOf(obj, year - 2).map((p) => PLANT_BY_ID[p.plant]).filter(Boolean);
