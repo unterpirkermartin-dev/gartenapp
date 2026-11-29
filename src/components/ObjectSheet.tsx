@@ -1,0 +1,208 @@
+import { useMemo, useState } from 'react';
+import { KINDS, plantingsOf, removeObject, setPlantings, uid, updateObject, type GardenObject, type Planting, type State } from '../store';
+import { PLANTS, PLANT_BY_ID, SUN_LABEL, FEEDER_LABEL, familyColor, type Sun } from '../data/plants';
+import { TREES, TREE_BY_ID, TREE_FORMS } from '../data/trees';
+import { monthRange } from '../data/monthly';
+import { bedPlan, checkBed, planningContext, relation, suggestFor } from '../logic/garden';
+
+interface Props { state: State; obj: GardenObject; onClose: () => void; year: number; setYear: (y: number) => void; openSuggest?: boolean }
+
+function Num({ label, value, onChange, step = 0.1, min = 0.1, unit = 'm' }: { label: string; value: number; onChange: (v: number) => void; step?: number; min?: number; unit?: string }) {
+  const id = useMemo(uid, []);
+  return (
+    <div className="field grow">
+      <label className="label" htmlFor={id}>{label}</label>
+      <div className="row" style={{ gap: 6 }}>
+        <input id={id} className="input" type="number" inputMode="decimal" step={step} min={min} value={Math.round(value * 100) / 100}
+          onChange={(e) => { const v = parseFloat(e.target.value.replace(',', '.')); if (!isNaN(v) && v >= min) onChange(v); }} />
+        <span className="small muted">{unit}</span>
+      </div>
+    </div>
+  );
+}
+
+export function ObjectSheet({ state, obj, onClose, year, setYear, openSuggest }: Props) {
+  const k = KINDS[obj.kind];
+  const [view, setView] = useState<'main' | 'add' | 'suggest'>(openSuggest ? 'suggest' : 'main');
+  const [confirmDel, setConfirmDel] = useState(false);
+  const [note, setNote] = useState('');
+  const set = (p: Partial<GardenObject>) => updateObject(obj.id, p);
+  const list = plantingsOf(obj, year);
+  const now = new Date();
+  const thisYear = now.getFullYear();
+  const years = [thisYear - 1, thisYear, thisYear + 1];
+
+  const save = (l: Planting[]) => setPlantings(obj.id, year, l);
+  const addPlant = (id: string, share = 1) => { if (!list.some((p) => p.plant === id)) save([...list, { id: uid(), plant: id, share }]); };
+
+  const head = (
+    <div className="sheet-head">
+      {view !== 'main' && <button className="iconbtn" aria-label="Zurück" onClick={() => setView('main')}>‹</button>}
+      <div className="grow">
+        <h3 style={{ fontSize: 18 }}>{view === 'add' ? 'Pflanze hinzufügen' : view === 'suggest' ? 'Vorschläge' : obj.name}</h3>
+        <p className="small muted">{view === 'main' ? k.label : `${obj.name} · Saison ${year}`}</p>
+      </div>
+      <button className="iconbtn" aria-label="Schließen" onClick={onClose}>×</button>
+    </div>
+  );
+
+  if (view === 'add') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body"><PlantPicker list={list} onPick={(id) => { addPlant(id); setView('main'); }} pot={obj.kind === 'topf'} /></div></div>;
+  if (view === 'suggest') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body"><Suggestions state={state} obj={obj} year={year} onAdd={addPlant} onPlan={(items) => { save([...list, ...items.filter((i) => !list.some((p) => p.plant === i.plant.id)).map((i) => ({ id: uid(), plant: i.plant.id, share: i.share }))]); setView('main'); }} /></div></div>;
+
+  const conflicts = k.plantable ? checkBed(state, obj, year) : [];
+  const species = obj.species ? TREE_BY_ID[obj.species] : undefined;
+
+  return (
+    <div className="sheet">
+      <div className="grabber" />
+      {head}
+      <div className="sheet-body">
+        <div className="field">
+          <label className="label" htmlFor="objname">Name</label>
+          <input id="objname" className="input" value={obj.name} onChange={(e) => set({ name: e.target.value })} />
+        </div>
+
+        {k.plantable && <>
+          <div className="section-title">Bepflanzung</div>
+          <div className="chips" role="group" aria-label="Saison">
+            {years.map((y) => <button key={y} className="chip" aria-pressed={y === year} onClick={() => setYear(y)}>{y}</button>)}
+          </div>
+          {list.length === 0 ? <div className="note info">In der Saison {year} ist hier noch nichts eingetragen.</div> :
+            <div className="card" style={{ padding: '4px 14px' }}><div className="list">
+              {list.map((pl) => { const p = PLANT_BY_ID[pl.plant]; return (
+                <div key={pl.id} className="list-item" style={{ alignItems: 'center' }}>
+                  <span className="dot" style={{ background: familyColor(p?.family ?? '') }} />
+                  <div className="grow"><div style={{ fontWeight: 600 }}>{p?.name ?? pl.plant}</div><div className="small muted">{p ? `${FEEDER_LABEL[p.feeder]} · Ernte ${monthRange(p.harvest)}` : ''}</div></div>
+                  {!k.round && <div className="row" style={{ gap: 4 }} aria-label="Platzanteil">
+                    <button className="iconbtn" aria-label="Weniger Platz" onClick={() => save(list.map((x) => x.id === pl.id ? { ...x, share: Math.max(0.5, x.share - 0.5) } : x))}>−</button>
+                    <button className="iconbtn" aria-label="Mehr Platz" onClick={() => save(list.map((x) => x.id === pl.id ? { ...x, share: x.share + 0.5 } : x))}>+</button>
+                  </div>}
+                  <button className="iconbtn" aria-label={`${p?.name} entfernen`} onClick={() => save(list.filter((x) => x.id !== pl.id))}>×</button>
+                </div>); })}
+            </div></div>}
+          {conflicts.filter((c) => c.rel === 'bad').map((c, i) => <div key={i} className="note bad">{PLANT_BY_ID[c.a].name} und {PLANT_BY_ID[c.b].name} vertragen sich nicht ({c.where}).</div>)}
+          {conflicts.some((c) => c.rel === 'good') && <div className="note good">Gute Nachbarn: {conflicts.filter((c) => c.rel === 'good').map((c) => `${PLANT_BY_ID[c.a].name} + ${PLANT_BY_ID[c.b].name}${c.where !== 'im Beet' ? ` (${c.where})` : ''}`).join(', ')}</div>}
+          <div className="row">
+            <button className="btn primary grow" onClick={() => setView('suggest')}>Vorschläge</button>
+            <button className="btn secondary grow" onClick={() => setView('add')}>Selbst wählen</button>
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="sun">Sonne an dieser Stelle</label>
+            <select id="sun" className="input" value={obj.sun ?? 'voll'} onChange={(e) => set({ sun: e.target.value as Sun })}>
+              {(Object.keys(SUN_LABEL) as Sun[]).map((s) => <option key={s} value={s}>{SUN_LABEL[s]}</option>)}
+            </select>
+          </div>
+        </>}
+
+        {k.tree && <>
+          <div className="section-title">Steckbrief</div>
+          <div className="field">
+            <label className="label" htmlFor="species">Art</label>
+            <select id="species" className="input" value={obj.species ?? ''} onChange={(e) => set({ species: e.target.value || undefined, name: obj.name.startsWith(k.label) && e.target.value ? TREE_BY_ID[e.target.value].name : obj.name })}>
+              <option value="">Bitte wählen</option>
+              {TREES.filter((t) => t.kind === (obj.kind === 'baum' ? 'baum' : 'strauch')).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </div>
+          <div className="row">
+            <div className="field grow"><label className="label" htmlFor="variety">Sorte</label><input id="variety" className="input" value={obj.variety ?? ''} placeholder="z. B. Topaz" onChange={(e) => set({ variety: e.target.value })} /></div>
+            <div className="field" style={{ width: 110 }}><label className="label" htmlFor="py">Pflanzjahr</label><input id="py" className="input" type="number" inputMode="numeric" value={obj.plantedYear ?? ''} onChange={(e) => set({ plantedYear: e.target.value ? +e.target.value : undefined })} /></div>
+          </div>
+          {obj.kind === 'baum' && <div className="field"><label className="label" htmlFor="form">Wuchsform</label>
+            <select id="form" className="input" value={obj.form ?? ''} onChange={(e) => set({ form: e.target.value || undefined })}>
+              <option value="">Unbekannt</option>{TREE_FORMS.map((f) => <option key={f}>{f}</option>)}
+            </select></div>}
+          {species ? <div className="card">
+            <div style={{ fontWeight: 600 }}>Pflegekalender {species.name}</div>
+            <p className="small muted">{species.summary}</p>
+            <div className="list">{species.tasks.map((t, i) => (
+              <div key={i} className="list-item"><span className={`tag ${t.prune ? 'todo' : ''}`} style={{ minWidth: 92, textAlign: 'center' }}>{monthRange(t.months)}</span>
+                <div className="grow"><div style={{ fontWeight: 600, fontSize: 14 }}>{t.title}</div><div className="small muted">{t.detail}</div></div></div>))}</div>
+          </div> : <div className="note info">Wähle die Art, dann zeigt die App Schnittzeiten und Pflege.</div>}
+        </>}
+
+        <div className="section-title">Maße und Lage</div>
+        {k.round ? <div className="row"><Num label={k.tree ? 'Kronendurchmesser' : 'Durchmesser'} value={obj.w} onChange={(v) => set({ w: v, l: v })} />
+          {obj.height !== undefined && <Num label="Höhe" value={obj.height} onChange={(v) => set({ height: v })} step={0.5} />}</div>
+          : <>
+            <div className="row"><Num label="Breite" value={obj.w} onChange={(v) => set({ w: v })} /><Num label="Länge" value={obj.l} onChange={(v) => set({ l: v })} />
+              {obj.height !== undefined && <Num label="Höhe" value={obj.height} onChange={(v) => set({ height: v })} step={0.5} />}</div>
+            <div className="field">
+              <label className="label" htmlFor="angle">Drehung: {obj.angle}°</label>
+              <input id="angle" type="range" min={0} max={179} value={obj.angle} onChange={(e) => set({ angle: +e.target.value })} style={{ width: '100%', height: 32 }} />
+            </div>
+          </>}
+        <p className="small muted">Zum Verschieben den runden Griff ✥ in der Mitte ziehen.</p>
+
+        <div className="section-title">Tagebuch</div>
+        <div className="row">
+          <input className="input grow" aria-label="Neuer Eintrag" placeholder={k.tree ? 'z. B. Winterschnitt gemacht, 3 Wasserschosse entfernt' : 'z. B. gelbe Blätter an den Tomaten'} value={note} onChange={(e) => setNote(e.target.value)} />
+          <button className="btn primary" disabled={!note.trim()} onClick={() => { set({ log: [{ date: new Date().toISOString().slice(0, 10), text: note.trim() }, ...(obj.log ?? [])] }); setNote(''); }}>Speichern</button>
+        </div>
+        {(obj.log ?? []).map((e, i) => <div key={i} className="small"><span className="muted">{new Date(e.date).toLocaleDateString('de-AT')}</span> · {e.text}</div>)}
+
+        <div style={{ marginTop: 12 }}>
+          {confirmDel ? <div className="row"><button className="btn danger grow" onClick={() => { removeObject(obj.id); onClose(); }}>Wirklich löschen</button><button className="btn secondary" onClick={() => setConfirmDel(false)}>Abbrechen</button></div>
+            : <button className="btn danger block" onClick={() => setConfirmDel(true)}>{k.label} löschen</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PlantPicker({ list, onPick, pot }: { list: Planting[]; onPick: (id: string) => void; pot: boolean }) {
+  const [q, setQ] = useState('');
+  const own = list.map((p) => p.plant);
+  const items = PLANTS.filter((p) => !own.includes(p.id) && (!pot || p.pot) && p.name.toLowerCase().includes(q.toLowerCase()));
+  return <>
+    <input className="input" aria-label="Pflanze suchen" placeholder="Suchen, z. B. Kamille" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+    <div className="list">
+      {items.map((p) => {
+        const rels = own.map((o) => relation(p.id, o));
+        const bad = own.filter((_, i) => rels[i] === 'bad').map((o) => PLANT_BY_ID[o].name);
+        const good = own.filter((_, i) => rels[i] === 'good').map((o) => PLANT_BY_ID[o].name);
+        return (
+          <button key={p.id} className="list-item" style={{ border: 'none', borderBottom: '1px solid var(--line)', background: 'none', textAlign: 'left', width: '100%' }} onClick={() => onPick(p.id)}>
+            <span className="dot" style={{ background: familyColor(p.family), marginTop: 4 }} />
+            <div className="grow"><div style={{ fontWeight: 600 }}>{p.name}</div><div className="small muted">{p.family} · {FEEDER_LABEL[p.feeder]}</div></div>
+            {bad.length > 0 && <span className="tag bad">nicht mit {bad.join(', ')}</span>}
+            {bad.length === 0 && good.length > 0 && <span className="tag good">passt zu {good.join(', ')}</span>}
+          </button>);
+      })}
+    </div>
+  </>;
+}
+
+function Suggestions({ state, obj, year, onAdd, onPlan }: { state: State; obj: GardenObject; year: number; onAdd: (id: string) => void; onPlan: (items: { plant: (typeof PLANTS)[number]; share: number }[]) => void }) {
+  const base = planningContext();
+  const ctx = year === base.year ? base : { year, window: year > new Date().getFullYear() ? [2, 3, 4, 5] : base.window, label: `für die Saison ${year}` };
+  const sug = suggestFor(state, obj, ctx);
+  const plan = bedPlan(state, obj, ctx);
+  const own = plantingsOf(obj, year).map((p) => p.plant);
+  const prev = plantingsOf(obj, year - 1).map((p) => PLANT_BY_ID[p.plant]?.name).filter(Boolean);
+  return <>
+    <div className="note info">
+      {SUN_LABEL[obj.sun ?? 'voll']} · {prev.length ? `Vorjahr: ${prev.join(', ')}` : 'Vorjahr: nichts eingetragen'} · Pflanzzeiten {ctx.label}
+    </div>
+    {plan.length > 0 && <div className="card">
+      <div style={{ fontWeight: 600 }}>Beetplan-Vorschlag</div>
+      <p className="small muted">Eine Hauptkultur und Partner, die sich gut vertragen.</p>
+      <div className="chips">{plan.map((p) => <span key={p.plant.id} className="tag good">{p.plant.name}</span>)}</div>
+      <button className="btn primary" onClick={() => onPlan(plan)}>Beetplan übernehmen</button>
+    </div>}
+    {sug.length === 0 && <div className="note info">Für diese Stelle und Zeit passt gerade nichts. Prüfe die Sonneneinstellung oder plane die nächste Saison.</div>}
+    <div className="list">
+      {sug.slice(0, 12).map((s) => (
+        <div key={s.plant.id} className="list-item">
+          <span className="dot" style={{ background: familyColor(s.plant.family), marginTop: 5 }} />
+          <div className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div style={{ fontWeight: 600 }}>{s.plant.name} <span className="small muted">· {FEEDER_LABEL[s.plant.feeder]}</span></div>
+            <div className="small muted">{s.timing}</div>
+            {s.reasons.map((r, i) => <div key={i} className="small" style={{ color: 'var(--green)' }}>✓ {r}</div>)}
+            {s.warnings.map((r, i) => <div key={i} className="small" style={{ color: 'var(--red)' }}>! {r}</div>)}
+          </div>
+          {own.includes(s.plant.id) ? <span className="tag good">drin</span> : <button className="btn small outline" onClick={() => onAdd(s.plant.id)}>Hinzufügen</button>}
+        </div>
+      ))}
+    </div>
+  </>;
+}

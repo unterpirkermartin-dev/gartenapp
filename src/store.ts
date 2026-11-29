@@ -1,0 +1,119 @@
+import { useSyncExternalStore } from 'react';
+import type { Sun } from './data/plants';
+
+export type LatLng = [number, number];
+export type ObjKind = 'beet' | 'hochbeet' | 'topf' | 'glashaus' | 'baum' | 'strauch' | 'haus' | 'hecke' | 'kompost';
+
+export interface Planting { id: string; plant: string; share: number }
+export interface LogEntry { date: string; text: string }
+
+export interface GardenObject {
+  id: string;
+  kind: ObjKind;
+  name: string;
+  center: LatLng;
+  w: number;      // Breite in m (Rechteck) oder Durchmesser (rund)
+  l: number;      // Länge in m (Rechteck)
+  angle: number;  // Drehung in Grad
+  height?: number;
+  sun?: Sun;
+  plantings?: Record<string, Planting[]>; // Jahr -> Bepflanzung
+  species?: string;
+  variety?: string;
+  plantedYear?: number;
+  form?: string;
+  log?: LogEntry[];
+}
+
+export interface Garden { lat: number; lng: number; zoom: number; address: string; boundary: LatLng[] }
+
+export interface State {
+  v: 1;
+  garden?: Garden;
+  objects: GardenObject[];
+  done: Record<string, number>;
+  prefs: { likes: string[]; dislikes: string[] };
+}
+
+export interface KindInfo { label: string; round: boolean; w: number; l: number; fill: string; plantable: boolean; height?: number; tree?: boolean }
+
+export const KINDS: Record<ObjKind, KindInfo> = {
+  beet: { label: 'Beet', round: false, w: 1.2, l: 4, fill: '#7B5A3C', plantable: true },
+  hochbeet: { label: 'Hochbeet', round: false, w: 0.8, l: 2, fill: '#9C6E42', plantable: true },
+  topf: { label: 'Topf', round: true, w: 0.4, l: 0.4, fill: '#C0743F', plantable: true },
+  glashaus: { label: 'Glashaus', round: false, w: 2, l: 3, fill: '#9CC7D6', plantable: true, height: 2.2 },
+  baum: { label: 'Obstbaum', round: true, w: 4, l: 4, fill: '#3F6A33', plantable: false, height: 4, tree: true },
+  strauch: { label: 'Beerenstrauch', round: true, w: 1.2, l: 1.2, fill: '#5E8C3A', plantable: false, height: 1.5, tree: true },
+  haus: { label: 'Haus', round: false, w: 8, l: 10, fill: '#A89F92', plantable: false, height: 7 },
+  hecke: { label: 'Hecke / Zaun', round: false, w: 0.8, l: 8, fill: '#2F5A2A', plantable: false, height: 2 },
+  kompost: { label: 'Kompost', round: false, w: 1, l: 1, fill: '#5B4636', plantable: false }
+};
+
+const KEY = 'gartenapp-v1';
+const empty = (): State => ({ v: 1, objects: [], done: {}, prefs: { likes: [], dislikes: [] } });
+
+function load(): State {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return { ...empty(), ...JSON.parse(raw) };
+  } catch { /* ignorieren */ }
+  return empty();
+}
+
+let state: State = load();
+const listeners = new Set<() => void>();
+
+export function getState() { return state; }
+export function setState(fn: (s: State) => State) {
+  state = fn(state);
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* Speicher voll oder gesperrt */ }
+  listeners.forEach((l) => l());
+}
+export function useStore(): State {
+  return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => state);
+}
+
+export const uid = () => Math.random().toString(36).slice(2, 10);
+
+export function updateObject(id: string, patch: Partial<GardenObject>) {
+  setState((s) => ({ ...s, objects: s.objects.map((o) => (o.id === id ? { ...o, ...patch } : o)) }));
+}
+export function removeObject(id: string) {
+  setState((s) => ({ ...s, objects: s.objects.filter((o) => o.id !== id) }));
+}
+export function addObject(kind: ObjKind, center: LatLng): GardenObject {
+  const k = KINDS[kind];
+  const n = state.objects.filter((o) => o.kind === kind).length + 1;
+  const obj: GardenObject = { id: uid(), kind, name: `${k.label} ${n}`, center, w: k.w, l: k.l, angle: 0, height: k.height, sun: k.plantable ? 'voll' : undefined };
+  setState((s) => ({ ...s, objects: [...s.objects, obj] }));
+  return obj;
+}
+export function toggleDone(taskId: string) {
+  setState((s) => {
+    const done = { ...s.done };
+    if (done[taskId]) delete done[taskId]; else done[taskId] = Date.now();
+    return { ...s, done };
+  });
+}
+export function setPlantings(objId: string, year: number, list: Planting[]) {
+  setState((s) => ({
+    ...s,
+    objects: s.objects.map((o) => (o.id === objId ? { ...o, plantings: { ...(o.plantings ?? {}), [year]: list } } : o))
+  }));
+}
+export const plantingsOf = (o: GardenObject, year: number): Planting[] => o.plantings?.[year] ?? [];
+
+export function exportData() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `gartenapp-sicherung-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+export async function importData(file: File) {
+  const data = JSON.parse(await file.text());
+  if (!data || data.v !== 1 || !Array.isArray(data.objects)) throw new Error('Keine gültige Sicherung');
+  setState(() => ({ ...empty(), ...data }));
+}
+export function resetAll() { setState(() => empty()); }

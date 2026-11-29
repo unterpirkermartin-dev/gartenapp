@@ -1,0 +1,53 @@
+import { useRef, useState } from 'react';
+import { exportData, importData, resetAll, type State } from '../store';
+
+export interface CheckItem { label: string; done: boolean; hint: string }
+
+export function MoreView({ checklist, pct, onBoundary, state }: { checklist: CheckItem[]; pct: number; onBoundary: () => void; state: State }) {
+  const file = useRef<HTMLInputElement>(null);
+  const [msg, setMsg] = useState('');
+  const [confirmReset, setConfirmReset] = useState(false);
+  return (
+    <div className="scroll">
+      <h1 style={{ fontSize: 26 }}>Mehr</h1>
+      <div className="card">
+        <div className="row between"><h2 style={{ fontSize: 18 }}>Einrichtung</h2><span style={{ fontWeight: 700, color: 'var(--green)', fontSize: 20 }}>{pct} %</span></div>
+        <div className="progress"><div style={{ width: `${pct}%` }} /></div>
+        <div className="list">{checklist.map((c) => (
+          <div key={c.label} className="list-item">
+            <span className="check" aria-pressed={c.done} aria-hidden="true">{c.done && '✓'}</span>
+            <div className="grow"><div style={{ fontWeight: 600, color: c.done ? 'var(--muted)' : undefined }}>{c.label}</div>{!c.done && <div className="small muted">{c.hint}</div>}</div>
+          </div>))}</div>
+      </div>
+
+      <div className="card">
+        <h2 style={{ fontSize: 18 }}>Sicherung</h2>
+        <p className="small muted">Deine Gartendaten sind nur auf diesem Gerät gespeichert. Speichere regelmäßig eine Sicherung, z. B. in deinen Downloads oder in der Cloud. Damit kannst du die Daten auch auf ein anderes Gerät übertragen.</p>
+        <div className="row wrap">
+          <button className="btn primary" onClick={exportData}>Sicherung speichern</button>
+          <button className="btn secondary" onClick={() => file.current?.click()}>Sicherung laden</button>
+          <input ref={file} type="file" accept="application/json,.json" className="hidden" onChange={async (e) => {
+            const f = e.target.files?.[0]; if (!f) return;
+            try { await importData(f); setMsg('Sicherung geladen.'); } catch { setMsg('Diese Datei ist keine gültige Sicherung.'); }
+            e.target.value = '';
+          }} />
+        </div>
+        {msg && <div className="note info">{msg}</div>}
+      </div>
+
+      <div className="card">
+        <h2 style={{ fontSize: 18 }}>Garten</h2>
+        <p className="small muted">{state.garden?.address}</p>
+        <button className="btn secondary" onClick={onBoundary}>Grundstücksgrenze bearbeiten</button>
+        {confirmReset ? <div className="row"><button className="btn danger grow" onClick={resetAll}>Alles löschen</button><button className="btn secondary" onClick={() => setConfirmReset(false)}>Abbrechen</button></div>
+          : <button className="btn danger" onClick={() => setConfirmReset(true)}>Garten zurücksetzen</button>}
+      </div>
+
+      <div className="card small muted" style={{ lineHeight: 1.5 }}>
+        <div><strong style={{ color: 'var(--ink)' }}>Über die App</strong></div>
+        <div>Luftbild: basemap.at (je nach Region einige Jahre alt). Karte und Adresssuche: © OpenStreetMap.</div>
+        <div>Pflanzzeiten gelten für tiefere Lagen in Österreich. In höheren oder kühleren Lagen verschieben sie sich um 1–3 Wochen nach hinten.</div>
+      </div>
+    </div>
+  );
+}

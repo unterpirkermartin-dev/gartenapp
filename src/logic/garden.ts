@@ -1,0 +1,177 @@
+import { PLANTS, PLANT_BY_ID, type Plant } from '../data/plants';
+import { TREE_BY_ID } from '../data/trees';
+import { MONTHLY, MONTH_NAMES, monthRange } from '../data/monthly';
+import { KINDS, plantingsOf, type GardenObject, type State } from '../store';
+import { gapBetween } from '../geo';
+
+// ---------- Mischkultur ----------
+export type Rel = 'good' | 'bad' | null;
+export function relation(a: string, b: string): Rel {
+  if (a === b) return null;
+  const pa = PLANT_BY_ID[a], pb = PLANT_BY_ID[b];
+  if (!pa || !pb) return null;
+  if (pa.bad.includes(b) || pb.bad.includes(a)) return 'bad';
+  if (pa.good.includes(b) || pb.good.includes(a)) return 'good';
+  return null;
+}
+
+export function neighbours(state: State, obj: GardenObject, maxGap = 1.5): GardenObject[] {
+  return state.objects.filter((o) => o.id !== obj.id && KINDS[o.kind].plantable && gapBetween(o, obj) < maxGap);
+}
+
+export interface Conflict { a: string; b: string; rel: Rel; where: string }
+/** Beziehungen innerhalb eines Beets und zu Nachbarbeeten */
+export function checkBed(state: State, obj: GardenObject, year: number): Conflict[] {
+  const own = plantingsOf(obj, year).map((p) => p.plant);
+  const out: Conflict[] = [];
+  for (let i = 0; i < own.length; i++)
+    for (let j = i + 1; j < own.length; j++) {
+      const rel = relation(own[i], own[j]);
+      if (rel) out.push({ a: own[i], b: own[j], rel, where: 'im Beet' });
+    }
+  for (const n of neighbours(state, obj)) {
+    for (const p of own) for (const q of plantingsOf(n, year).map((x) => x.plant)) {
+      const rel = relation(p, q);
+      if (rel) out.push({ a: p, b: q, rel, where: n.name });
+    }
+  }
+  return out;
+}
+
+// ---------- Vorschläge für leere Beete ----------
+export interface Suggestion { plant: Plant; score: number; reasons: string[]; warnings: string[]; timing: string }
+
+const inWindow = (months: number[] | undefined, win: number[]) => !!months?.some((m) => win.includes(m));
+const startMonths = (p: Plant) => [...(p.pre ?? []), ...(p.sow ?? []), ...(p.plant ?? [])];
+
+export function planningContext(now = new Date()) {
+  const m = now.getMonth() + 1;
+  const y = now.getFullYear();
+  // Oktober bis Jänner: für die kommende Saison planen
+  if (m >= 10) return { year: y + 1, window: [2, 3, 4, 5], label: `für die Saison ${y + 1}` };
+  if (m <= 1) return { year: y, window: [2, 3, 4, 5], label: `für die Saison ${y}` };
+  const win = [m, m + 1, m + 2].map((x) => ((x - 1) % 12) + 1);
+  return { year: y, window: win, label: `ab ${MONTH_NAMES[m - 1]}` };
+}
+
+export function timingText(p: Plant): string {
+  const parts: string[] = [];
+  if (p.pre?.length) parts.push(`Vorziehen ${monthRange(p.pre)}`);
+  if (p.sow?.length) parts.push(`Säen ${monthRange(p.sow)}`);
+  if (p.plant?.length) parts.push(`${p.perennial || p.id === 'knoblauch' ? 'Pflanzen' : 'Auspflanzen'} ${monthRange(p.plant)}`);
+  parts.push(`Ernte ${monthRange(p.harvest)}`);
+  return parts.join(' · ');
+}
+
+export function suggestFor(state: State, obj: GardenObject, ctx = planningContext()): Suggestion[] {
+  const { year, window } = ctx;
+  const sun = obj.sun ?? 'voll';
+  const isPot = obj.kind === 'topf';
+  const prev = plantingsOf(obj, year - 1).map((p) => PLANT_BY_ID[p.plant]).filter(Boolean);
+  const prev2 = plantingsOf(obj, year - 2).map((p) => PLANT_BY_ID[p.plant]).filter(Boolean);
+  const own = plantingsOf(obj, year).map((p) => p.plant);
+  const nb = neighbours(state, obj).flatMap((n) => plantingsOf(n, year).map((p) => ({ plant: p.plant, bed: n.name })));
+  const prevStark = prev.some((p) => p.feeder === 'stark');
+  const out: Suggestion[] = [];
+
+  for (const p of PLANTS) {
+    if (own.includes(p.id)) continue;
+    if (state.prefs.dislikes.includes(p.id)) continue;
+    if (isPot && !p.pot) continue;
+    if (!p.sun.includes(sun)) continue;
+    if (!inWindow(startMonths(p), window)) continue;
+    if (p.perennial && obj.kind === 'beet' && p.kind !== 'kraut') { /* Dauerkulturen nur mit Hinweis */ }
+    let score = 0;
+    const reasons: string[] = [];
+    const warnings: string[] = [];
+
+    const sameFam = prev.find((q) => q.family === p.family);
+    if (sameFam) { score -= 4; warnings.push(`Letztes Jahr stand hier ${sameFam.name} aus derselben Familie (${p.family}).`); }
+    else if (prev2.some((q) => q.family === p.family)) { score -= 1; warnings.push(`Vor zwei Jahren stand hier schon ein ${p.family.replace(/e$/, '')}.`); }
+    if (prevStark && p.feeder !== 'stark') { score += 1.5; reasons.push(`Gut nach Starkzehrern im Vorjahr (${p.feeder === 'schwach' ? 'Schwachzehrer' : 'Mittelzehrer'}).`); }
+    if (prevStark && p.feeder === 'stark') { score -= 1; warnings.push('Im Vorjahr standen hier schon Starkzehrer, vorher gut mit Kompost düngen.'); }
+    if (p.family === 'Hülsenfrüchtler' && prevStark) { score += 1; reasons.push('Bohnen und Erbsen reichern den Boden mit Stickstoff an.'); }
+
+    for (const o of own) {
+      const rel = relation(p.id, o);
+      if (rel === 'good') { score += 1.5; reasons.push(`Verträgt sich gut mit ${PLANT_BY_ID[o].name} im Beet.`); }
+      if (rel === 'bad') { score -= 4; warnings.push(`Verträgt sich nicht mit ${PLANT_BY_ID[o].name} im Beet.`); }
+    }
+    let nbGood = 0;
+    for (const n of nb) {
+      const rel = relation(p.id, n.plant);
+      if (rel === 'good' && nbGood < 2) { nbGood++; score += 0.75; reasons.push(`Guter Nachbar für ${PLANT_BY_ID[n.plant].name} (${n.bed}).`); }
+      if (rel === 'bad') { score -= 1.5; warnings.push(`${PLANT_BY_ID[n.plant].name} im Nachbarbeet (${n.bed}) passt nicht dazu.`); }
+    }
+    if (state.prefs.likes.includes(p.id)) { score += 2; reasons.push('Steht auf deiner Liste „Mag ich“.'); }
+    if (p.kind === 'gemuese') score += 0.5;
+    if (sun === 'voll' && p.sun[0] === 'voll') score += 0.25;
+    if (sun !== 'voll' && p.sun.includes(sun)) reasons.push('Kommt mit weniger Sonne zurecht.');
+    if (p.perennial) { score -= 0.5; warnings.push('Mehrjährig: bleibt dauerhaft an dieser Stelle.'); }
+    out.push({ plant: p, score, reasons, warnings, timing: timingText(p) });
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+
+/** Beetplan: eine Hauptkultur und passende Partner aus anderen Familien */
+export function bedPlan(state: State, obj: GardenObject, ctx = planningContext()): { plant: Plant; share: number }[] {
+  const sug = suggestFor(state, obj, ctx).filter((s) => s.score > -1 && !s.plant.perennial);
+  const main = sug.find((s) => s.plant.kind === 'gemuese');
+  if (!main) return [];
+  const chosen = [main.plant];
+  const maxItems = obj.kind === 'topf' ? 2 : obj.l * obj.w < 2 ? 3 : 4;
+  for (const s of sug) {
+    if (chosen.length >= maxItems) break;
+    const p = s.plant;
+    if (chosen.some((c) => c.id === p.id || c.family === p.family)) continue;
+    if (chosen.some((c) => relation(c.id, p.id) === 'bad')) continue;
+    if (!chosen.some((c) => relation(c.id, p.id) === 'good')) continue;
+    const herbs = chosen.filter((c) => c.kind !== 'gemuese').length;
+    if (p.kind !== 'gemuese' && herbs >= 1) continue;
+    chosen.push(p);
+  }
+  return chosen.map((p, i) => ({ plant: p, share: i === 0 ? 2 : p.kind === 'gemuese' ? 1.5 : 0.5 }));
+}
+
+// ---------- Aufgaben ----------
+export interface Task { id: string; title: string; detail: string; objectId?: string; group: 'baum' | 'beet' | 'allgemein'; action?: 'suggest' }
+
+export function tasksForMonth(state: State, month: number, year: number): Task[] {
+  const out: Task[] = [];
+  for (const o of state.objects) {
+    if (KINDS[o.kind].tree && o.species) {
+      const sp = TREE_BY_ID[o.species];
+      sp?.tasks.forEach((t, i) => {
+        if (t.months.includes(month)) out.push({ id: `${o.id}:t${i}:${year}`, title: `${o.name}: ${t.title}`, detail: t.detail, objectId: o.id, group: 'baum' });
+      });
+    }
+    if (KINDS[o.kind].plantable) {
+      const list = plantingsOf(o, year);
+      if (list.length === 0) {
+        if (month >= 3 && month <= 8) out.push({ id: `${o.id}:leer:${year}-${month}`, title: `${o.name} ist leer`, detail: 'Schau dir die Vorschläge an, was jetzt hier wachsen kann.', objectId: o.id, group: 'beet', action: 'suggest' });
+        if ((month === 10 || month === 11) && o.kind !== 'topf' && o.kind !== 'glashaus') out.push({ id: `${o.id}:mulch:${year}`, title: `${o.name} mulchen`, detail: 'Leeren Boden über den Winter mit Laub, Stroh oder Kompost abdecken.', objectId: o.id, group: 'beet' });
+      }
+      for (const pl of list) {
+        const p = PLANT_BY_ID[pl.plant];
+        if (!p) continue;
+        if (p.pre?.includes(month)) out.push({ id: `${o.id}:${pl.id}:pre:${year}`, title: `${p.name} vorziehen`, detail: `Auf der Fensterbank anziehen für ${o.name}.`, objectId: o.id, group: 'beet' });
+        if (p.sow?.includes(month)) out.push({ id: `${o.id}:${pl.id}:sow:${year}`, title: `${p.name} säen`, detail: `In ${o.name}. Abstand ${p.spacing[0]} × ${p.spacing[1]} cm.`, objectId: o.id, group: 'beet' });
+        if (p.plant?.includes(month) && !p.perennial) out.push({ id: `${o.id}:${pl.id}:plant:${year}`, title: `${p.name} auspflanzen`, detail: `In ${o.name}. Abstand ${p.spacing[0]} × ${p.spacing[1]} cm.`, objectId: o.id, group: 'beet' });
+        if (p.harvest.includes(month)) out.push({ id: `${o.id}:${pl.id}:harvest:${year}-${month}`, title: `${p.name} ernten`, detail: `Erntezeit in ${o.name}.`, objectId: o.id, group: 'beet' });
+      }
+    }
+  }
+  MONTHLY[month]?.forEach((t, i) => out.push({ id: `g:${i}:${year}-${month}`, title: t.title, detail: t.detail, group: 'allgemein' }));
+  return out;
+}
+
+export type Status = 'ok' | 'todo' | 'leer';
+export function objectStatus(state: State, o: GardenObject, now = new Date()): Status {
+  const m = now.getMonth() + 1, y = now.getFullYear();
+  const open = tasksForMonth(state, m, y).some((t) => t.objectId === o.id && !state.done[t.id] && t.action !== 'suggest');
+  if (open) return 'todo';
+  if (KINDS[o.kind].plantable && plantingsOf(o, y).length === 0 && plantingsOf(o, planningContext(now).year).length === 0) return 'leer';
+  return 'ok';
+}
+
+export const STATUS_COLOR: Record<Status, string> = { ok: '#3E9B4F', todo: '#E8890C', leer: '#D9D2C0' };
