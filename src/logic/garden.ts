@@ -153,6 +153,25 @@ export function bedPlan(state: State, obj: GardenObject, ctx = planningContext()
   return out;
 }
 
+/** Ganzen Garten bepflanzen: Beet für Beet, jeweils mit Rücksicht auf das, was schon verplant ist */
+export interface GardenPlanEntry { obj: GardenObject; items: PlanItem[] }
+export function planGarden(state: State, ctx = planningContext(), includePlanted = false, seed = 0): GardenPlanEntry[] {
+  const objects = state.objects.map((o) => ({ ...o, plantings: { ...(o.plantings ?? {}) } }));
+  const targets = objects
+    .filter((o) => KINDS[o.kind].plantable && (includePlanted || plantingsOf(o, ctx.year).length === 0))
+    .sort((a, b) => b.w * b.l - a.w * a.l); // große Beete zuerst
+  const out: GardenPlanEntry[] = [];
+  targets.forEach((t, i) => {
+    const sim = { ...state, objects };
+    const items = bedPlan(sim, t, ctx, seed ? seed + i : 0);
+    if (!items.length) return;
+    const list = plantingsOf(t, ctx.year);
+    t.plantings[ctx.year] = [...list, ...items.map((it, j) => ({ id: `plan${i}_${j}`, plant: it.plant.id, share: it.share }))];
+    out.push({ obj: state.objects.find((o) => o.id === t.id)!, items });
+  });
+  return out;
+}
+
 // ---------- Aufgaben ----------
 export interface Task { id: string; title: string; detail: string; objectId?: string; group: 'baum' | 'beet' | 'allgemein'; action?: 'suggest' }
 

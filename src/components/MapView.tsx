@@ -9,12 +9,12 @@ import { gridImage, sunColor, sunGrid, toXY, type SunGrid } from '../logic/sun';
 import { MONTH_NAMES } from '../data/monthly';
 import { horizonSummary, loadHorizon } from '../logic/horizon';
 
-interface Props { state: State; active: boolean; selected: string | null; onSelect: (id: string | null) => void; year: number; setupPct: number; onSetup: () => void }
+interface Props { state: State; active: boolean; selected: string | null; onSelect: (id: string | null) => void; year: number; setupPct: number; onSetup: () => void; onAutoPlan: () => void }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const ORDER: ObjKind[] = ['beet', 'hochbeet', 'topf', 'balkonkiste', 'baum', 'strauch', 'glashaus', 'haus', 'huette', 'hecke', 'kompost'];
 
-export function MapView({ state, active, selected, onSelect, year, setupPct, onSetup }: Props) {
+export function MapView({ state, active, selected, onSelect, year, setupPct, onSetup, onAutoPlan }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const group = useRef<L.LayerGroup | null>(null);
@@ -285,6 +285,7 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
         {adding ? <button className="pill" onClick={cancelAdd}>Abbrechen</button>
           : <>
             <button className="pill" onClick={() => base.current && setLayerName(base.current.nextLayer())}>{LAYER_LABEL[layerName]} ⇄</button>
+            {state.objects.some((o) => KINDS[o.kind].plantable) && <button className="pill" onClick={onAutoPlan}>🌱 Alles bepflanzen</button>}
             <button className="pill" aria-pressed={sunMode} style={sunMode ? { background: '#F2C14E' } : undefined} onClick={() => setSunMode(!sunMode)}>☀ Sonne {sunMode ? 'aus' : ''}</button>
             {areaList.length > 1 && <button className="pill" aria-expanded={areaMenu} onClick={() => setAreaMenu(!areaMenu)}>Flächen ▾</button>}
             <button className="pill" aria-pressed={kat} onClick={() => { base.current?.setKataster(!kat); setKat(!kat); }}>Grenzen {kat ? 'aus' : 'ein'}</button>

@@ -7,6 +7,7 @@ import { TasksView } from './components/TasksView';
 import { PlantsView } from './components/PlantsView';
 import { MoreView, type CheckItem } from './components/MoreView';
 import { AreaFlow } from './components/Areas';
+import { AutoPlan } from './components/AutoPlan';
 import { planningContext, tasksForMonth } from './logic/garden';
 
 type Tab = 'karte' | 'aufgaben' | 'pflanzen' | 'mehr';
@@ -25,6 +26,7 @@ export default function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [openSuggest, setOpenSuggest] = useState(false);
   const [areaEdit, setAreaEdit] = useState<string | null>(null);
+  const [autoPlan, setAutoPlan] = useState(false);
   // Ab Oktober wird automatisch die kommende Saison geplant
   const [year, setYear] = useState(() => planningContext().year);
 
@@ -51,7 +53,8 @@ export default function App() {
   return (
     <div className="app">
       <div className={tab === 'karte' ? 'screen' : 'hidden'}>
-        <MapView state={state} active={tab === 'karte'} selected={selected} onSelect={(id) => { setSelected(id); setOpenSuggest(false); }} year={year} setupPct={pct} onSetup={() => setTab('mehr')} />
+        <MapView state={state} active={tab === 'karte'} selected={selected} onSelect={(id) => { setSelected(id); setOpenSuggest(false); }} year={year} setupPct={pct} onSetup={() => setTab('mehr')} onAutoPlan={() => { setSelected(null); setAutoPlan(true); }} />
+        {autoPlan && !obj && <AutoPlan state={state} onClose={() => setAutoPlan(false)} onShow={(id) => { setAutoPlan(false); setSelected(id); }} />}
         {obj && <ObjectSheet key={obj.id + String(openSuggest)} state={state} obj={obj} year={year} setYear={setYear} openSuggest={openSuggest} onClose={() => setSelected(null)} onSelect={(id) => { setSelected(id); setOpenSuggest(false); }} />}
       </div>
       {tab === 'aufgaben' && <div className="screen"><TasksView state={state} onShow={(id, sug) => { setSelected(id); setOpenSuggest(!!sug); setTab('karte'); }} /></div>}
