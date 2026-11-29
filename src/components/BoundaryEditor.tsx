@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { createBaseMap } from '../mapbase';
+import { createBaseMap, currentLayer, LAYER_LABEL, type LayerId } from '../mapbase';
 import { polygonArea } from '../geo';
 import type { LatLng } from '../store';
 
@@ -11,13 +11,14 @@ export function BoundaryEditor({ center, initial, onDone, onBack }: Props) {
   const mapRef = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
   const [pts, setPts] = useState<LatLng[]>(initial ?? []);
-  const [layerName, setLayerName] = useState<'luftbild' | 'karte'>('luftbild');
-  const toggle = useRef<() => 'luftbild' | 'karte'>(() => 'luftbild');
+  const [layerName, setLayerName] = useState<LayerId>(currentLayer());
+  const [kat, setKat] = useState(true);
+  const base = useRef<ReturnType<typeof createBaseMap> | null>(null);
 
   useEffect(() => {
     if (!el.current) return;
-    const { map, toggleLayer } = createBaseMap(el.current, center, 20);
-    toggle.current = toggleLayer;
+    base.current = createBaseMap(el.current, center, 19, true);
+    const map = base.current.map;
     mapRef.current = map;
     layer.current = L.layerGroup().addTo(map);
     map.on('click', (e: L.LeafletMouseEvent) => setPts((p) => [...p, [e.latlng.lat, e.latlng.lng]]));
@@ -45,11 +46,12 @@ export function BoundaryEditor({ center, initial, onDone, onBack }: Props) {
         <div ref={el} className="map" />
         <div className="map-top">
           <span className="pill dark">{pts.length < 3 ? `Tippe die Ecken deines Grundstücks an (${pts.length} gesetzt)` : `${pts.length} Ecken · ca. ${Math.round(area)} m²`}</span>
-          <button className="pill" onClick={() => setLayerName(toggle.current())}>{layerName === 'luftbild' ? 'Kartenansicht' : 'Luftbild'}</button>
+          <button className="pill" onClick={() => base.current && setLayerName(base.current.nextLayer())}>{LAYER_LABEL[layerName]} ⇄</button>
+          <button className="pill" aria-pressed={kat} onClick={() => { base.current?.setKataster(!kat); setKat(!kat); }}>Grundstücksgrenzen {kat ? 'aus' : 'ein'}</button>
         </div>
       </div>
       <div className="setup-bar">
-        <p className="small muted">Ecken lassen sich nachträglich verschieben. Das Luftbild kann ein paar Jahre alt sein.</p>
+        <p className="small muted">Tipp: Die eingeblendeten Linien sind die Grundstücksgrenzen aus dem Kataster. Setze die Ecken darauf. Ist das Luftbild unscharf, wechsle oben das Luftbild. Ecken lassen sich nachträglich verschieben.</p>
         <div className="row">
           {onBack && <button className="btn secondary" onClick={onBack}>Zurück</button>}
           <button className="btn secondary" disabled={!pts.length} onClick={() => setPts((p) => p.slice(0, -1))}>Rückgängig</button>

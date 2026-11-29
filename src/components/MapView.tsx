@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { createBaseMap } from '../mapbase';
+import { createBaseMap, currentLayer, LAYER_LABEL, type LayerId } from '../mapbase';
 import { KINDS, addObject, plantingsOf, updateObject, type ObjKind, type State } from '../store';
 import { rectCorners, rectStrips } from '../geo';
 import { PLANT_BY_ID, familyColor } from '../data/plants';
@@ -15,19 +15,20 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const group = useRef<L.LayerGroup | null>(null);
-  const toggle = useRef<() => 'luftbild' | 'karte'>(() => 'luftbild');
+  const base = useRef<ReturnType<typeof createBaseMap> | null>(null);
+  const [kat, setKat] = useState(false);
   const [zoom, setZoom] = useState(state.garden?.zoom ?? 19);
   const [adding, setAdding] = useState<ObjKind | null>(null);
   const [palette, setPalette] = useState(false);
-  const [layerName, setLayerName] = useState<'luftbild' | 'karte'>('luftbild');
+  const [layerName, setLayerName] = useState<LayerId>(currentLayer());
   const addingRef = useRef<ObjKind | null>(null);
   addingRef.current = adding;
   const selectRef = useRef(onSelect); selectRef.current = onSelect;
 
   useEffect(() => {
     const g = state.garden; if (!el.current || !g) return;
-    const { map, toggleLayer } = createBaseMap(el.current, [g.lat, g.lng], g.zoom);
-    toggle.current = toggleLayer;
+    base.current = createBaseMap(el.current, [g.lat, g.lng], g.zoom);
+    const map = base.current.map;
     if (g.boundary.length >= 3) map.fitBounds(L.latLngBounds(g.boundary), { padding: [24, 24], maxZoom: 21 });
     mapRef.current = map;
     group.current = L.layerGroup().addTo(map);
@@ -105,7 +106,10 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
         {adding ? <span className="pill dark">Tippe auf die Karte, um {KINDS[adding].label} zu platzieren</span>
           : setupPct < 100 && <button className="pill" onClick={onSetup}>Einrichtung {setupPct} %</button>}
         {adding ? <button className="pill" onClick={() => setAdding(null)}>Abbrechen</button>
-          : <button className="pill" onClick={() => setLayerName(toggle.current())}>{layerName === 'luftbild' ? 'Kartenansicht' : 'Luftbild'}</button>}
+          : <>
+            <button className="pill" onClick={() => base.current && setLayerName(base.current.nextLayer())}>{LAYER_LABEL[layerName]} ⇄</button>
+            <button className="pill" aria-pressed={kat} onClick={() => { base.current?.setKataster(!kat); setKat(!kat); }}>Grenzen {kat ? 'aus' : 'ein'}</button>
+          </>}
         {!adding && zoom < 21 && state.objects.some((o) => plantingsOf(o, year).length) && <span className="pill dark small">Hineinzoomen zeigt die Pflanzen</span>}
       </div>
       {!selected && !adding && <>
