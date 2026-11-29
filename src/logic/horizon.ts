@@ -5,7 +5,7 @@ import type { LatLng } from '../store';
 export interface Horizon { center: LatLng; deg: number[]; at: string } // deg[i] = Horizontwinkel bei Azimut i*5°
 
 const STEP = 5;
-const DIST = [120, 200, 300, 450, 650, 900, 1200, 1600, 2100, 2800, 3600, 4600, 5800, 7300, 9000, 11000, 14000, 18000];
+const DIST = [150, 300, 500, 750, 1000, 1400, 1900, 2500, 3300, 4300, 5600, 7200, 9500, 13000];
 const R = 6371000;
 
 function dest([lat, lng]: LatLng, az: number, d: number): LatLng {
@@ -15,24 +15,34 @@ function dest([lat, lng]: LatLng, az: number, d: number): LatLng {
   return [(la2 * 180) / Math.PI, (lo2 * 180) / Math.PI];
 }
 
-async function elevations(pts: LatLng[]): Promise<number[]> {
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Der kostenlose Dienst erlaubt nur ca. 500 Punkte pro Minute: bei Überschreitung warten und weitermachen */
+async function elevations(pts: LatLng[], onProgress?: (msg: string) => void): Promise<number[]> {
   const out: number[] = [];
+  const parts = Math.ceil(pts.length / 100);
   for (let i = 0; i < pts.length; i += 100) {
     const chunk = pts.slice(i, i + 100);
     const url = `https://api.open-meteo.com/v1/elevation?latitude=${chunk.map((p) => p[0].toFixed(5)).join(',')}&longitude=${chunk.map((p) => p[1].toFixed(5)).join(',')}`;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Höhendaten nicht verfügbar (${res.status})`);
-    const data = await res.json();
-    out.push(...data.elevation);
+    for (let attempt = 0; ; attempt++) {
+      onProgress?.(`Lade Gelände rund um den Garten … Teil ${i / 100 + 1} von ${parts}`);
+      const res = await fetch(url);
+      if (res.ok) { out.push(...(await res.json()).elevation); break; }
+      if (res.status === 429 && attempt < 4) {
+        for (let s = 62; s > 0; s -= 1) { onProgress?.(`Lade Gelände … Teil ${i / 100 + 1} von ${parts}, kurze Pause wegen Abruflimit (${s} s)`); await sleep(1000); }
+        continue;
+      }
+      throw new Error(`Höhendaten nicht verfügbar (${res.status})`);
+    }
   }
   return out;
 }
 
-export async function loadHorizon(center: LatLng): Promise<Horizon> {
+export async function loadHorizon(center: LatLng, onProgress?: (msg: string) => void): Promise<Horizon> {
   const n = 360 / STEP;
   const pts: LatLng[] = [center];
   for (let i = 0; i < n; i++) for (const d of DIST) pts.push(dest(center, i * STEP, d));
-  const el = await elevations(pts);
+  const el = await elevations(pts, onProgress);
   const h0 = el[0] + 1.5; // Augenhöhe über dem Beet ungefähr
   const deg: number[] = [];
   for (let i = 0; i < n; i++) {

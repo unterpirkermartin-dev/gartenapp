@@ -93,7 +93,7 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
     (async () => {
       try {
         const loaded = new Map<string, Awaited<ReturnType<typeof loadHorizon>>>();
-        for (const a of missing) loaded.set(a.id, await loadHorizon(centroid(a.boundary)));
+        for (const a of missing) loaded.set(a.id, await loadHorizon(centroid(a.boundary), (m) => !cancelled && setHorizonMsg(missing.length > 1 ? `${a.name}: ${m}` : m)));
         if (cancelled) return;
         saveAreas(getAreas(getState().garden!).map((a) => (loaded.has(a.id) ? { ...a, horizon: loaded.get(a.id) } : a)));
       } catch { if (!cancelled) setHorizonMsg('Gelände konnte nicht geladen werden (keine Verbindung?). Die Karte rechnet vorerst ohne Berge.'); }
