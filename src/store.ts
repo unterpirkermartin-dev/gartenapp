@@ -94,6 +94,21 @@ export function rotateObject(o: GardenObject, deg: number, rotate: (pts: LatLng[
   if (o.poly) updateObject(o.id, { poly: rotate(o.poly, o.center, deg) });
   else updateObject(o.id, { angle: Math.round((((o.angle + deg) % 180) + 180) % 180) });
 }
+/** Objekt kopieren und daneben ablegen */
+export function duplicateObject(o: GardenObject, to: LatLng, withPlantings: boolean): GardenObject {
+  const k = KINDS[o.kind];
+  const n = state.objects.filter((x) => x.kind === o.kind).length + 1;
+  const name = /^.+ \d+$/.test(o.name) && o.name.startsWith(k.label) ? `${k.label} ${n}` : `${o.name} (Kopie)`;
+  const d: [number, number] = [to[0] - o.center[0], to[1] - o.center[1]];
+  const copy: GardenObject = {
+    ...o, id: uid(), name, center: to, log: [],
+    poly: o.poly?.map((p) => [p[0] + d[0], p[1] + d[1]] as LatLng),
+    plantings: withPlantings && o.plantings ? JSON.parse(JSON.stringify(o.plantings)) : undefined
+  };
+  if (copy.plantings) for (const y of Object.keys(copy.plantings)) copy.plantings[y] = copy.plantings[y].map((p) => ({ ...p, id: uid() }));
+  setState((s) => ({ ...s, objects: [...s.objects, copy] }));
+  return copy;
+}
 export function removeObject(id: string) {
   setState((s) => ({ ...s, objects: s.objects.filter((o) => o.id !== id) }));
 }

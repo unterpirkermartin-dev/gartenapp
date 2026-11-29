@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
-import { KINDS, plantingsOf, removeObject, rotateObject, setPlantings, uid, updateObject, type GardenObject, type Planting, type State } from '../store';
+import { KINDS, duplicateObject, plantingsOf, removeObject, rotateObject, setPlantings, uid, updateObject, type GardenObject, type Planting, type State } from '../store';
 import { PLANTS, PLANT_BY_ID, SUN_LABEL, FEEDER_LABEL, familyColor, type Sun } from '../data/plants';
 import { TREES, TREE_BY_ID, TREE_FORMS } from '../data/trees';
 import { monthRange } from '../data/monthly';
 import { bedPlan, checkBed, planningContext, relation, suggestFor } from '../logic/garden';
-import { polygonArea, rotatePts } from '../geo';
+import { local, offset, polygonArea, polyPerp, rotatePts } from '../geo';
 
-interface Props { state: State; obj: GardenObject; onClose: () => void; year: number; setYear: (y: number) => void; openSuggest?: boolean }
+interface Props { state: State; obj: GardenObject; onClose: () => void; onSelect: (id: string) => void; year: number; setYear: (y: number) => void; openSuggest?: boolean }
 
 function Num({ label, value, onChange, step = 0.1, min = 0.1, unit = 'm' }: { label: string; value: number; onChange: (v: number) => void; step?: number; min?: number; unit?: string }) {
   const id = useMemo(uid, []);
@@ -31,7 +31,7 @@ function Num({ label, value, onChange, step = 0.1, min = 0.1, unit = 'm' }: { la
   );
 }
 
-export function ObjectSheet({ state, obj, onClose, year, setYear, openSuggest }: Props) {
+export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, openSuggest }: Props) {
   const k = KINDS[obj.kind];
   const [view, setView] = useState<'main' | 'add' | 'suggest'>(openSuggest ? 'suggest' : 'main');
   const [confirmDel, setConfirmDel] = useState(false);
@@ -77,6 +77,12 @@ export function ObjectSheet({ state, obj, onClose, year, setYear, openSuggest }:
   if (view === 'add') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body"><PlantPicker list={list} onPick={(id) => { addPlant(id); setView('main'); }} pot={obj.kind === 'topf'} /></div></div>;
   if (view === 'suggest') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body"><Suggestions state={state} obj={obj} year={year} onAdd={addPlant} onPlan={(items) => { save([...list, ...items.filter((i) => !list.some((p) => p.plant === i.plant.id)).map((i) => ({ id: uid(), plant: i.plant.id, share: i.share }))]); setView('main'); }} /></div></div>;
 
+  // Neben dem Original ablegen, quer zur Länge versetzt
+  const copySpot = () => {
+    const gap = obj.w + 0.5;
+    if (obj.poly) { const [px, py] = polyPerp(obj.poly); return offset(obj.center, px * gap, py * gap); }
+    return k.round ? offset(obj.center, gap, 0) : local(obj, gap, 0);
+  };
   const conflicts = k.plantable ? checkBed(state, obj, year) : [];
   const species = obj.species ? TREE_BY_ID[obj.species] : undefined;
 
@@ -172,6 +178,13 @@ export function ObjectSheet({ state, obj, onClose, year, setYear, openSuggest }:
           <button className="btn primary" disabled={!note.trim()} onClick={() => { set({ log: [{ date: new Date().toISOString().slice(0, 10), text: note.trim() }, ...(obj.log ?? [])] }); setNote(''); }}>Speichern</button>
         </div>
         {(obj.log ?? []).map((e, i) => <div key={i} className="small"><span className="muted">{new Date(e.date).toLocaleDateString('de-AT')}</span> · {e.text}</div>)}
+
+        <div className="section-title">Kopieren</div>
+        <p className="small muted">Die Kopie wird direkt daneben abgelegt, mit gleicher Form, Größe und Drehung.</p>
+        <div className="row wrap">
+          <button className="btn secondary grow" onClick={() => onSelect(duplicateObject(obj, copySpot(), false).id)}>{k.label} kopieren</button>
+          {k.plantable && list.length > 0 && <button className="btn secondary grow" onClick={() => onSelect(duplicateObject(obj, copySpot(), true).id)}>Mit Bepflanzung kopieren</button>}
+        </div>
 
         <div style={{ marginTop: 12 }}>
           {confirmDel ? <div className="row"><button className="btn danger grow" onClick={() => { removeObject(obj.id); onClose(); }}>Wirklich löschen</button><button className="btn secondary" onClick={() => setConfirmDel(false)}>Abbrechen</button></div>

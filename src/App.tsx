@@ -52,7 +52,7 @@ export default function App() {
     <div className="app">
       <div className={tab === 'karte' ? 'screen' : 'hidden'}>
         <MapView state={state} active={tab === 'karte'} selected={selected} onSelect={(id) => { setSelected(id); setOpenSuggest(false); }} year={year} setupPct={pct} onSetup={() => setTab('mehr')} />
-        {obj && <ObjectSheet key={obj.id + String(openSuggest)} state={state} obj={obj} year={year} setYear={setYear} openSuggest={openSuggest} onClose={() => setSelected(null)} />}
+        {obj && <ObjectSheet key={obj.id + String(openSuggest)} state={state} obj={obj} year={year} setYear={setYear} openSuggest={openSuggest} onClose={() => setSelected(null)} onSelect={(id) => { setSelected(id); setOpenSuggest(false); }} />}
       </div>
       {tab === 'aufgaben' && <div className="screen"><TasksView state={state} onShow={(id, sug) => { setSelected(id); setOpenSuggest(!!sug); setTab('karte'); }} /></div>}
       {tab === 'pflanzen' && <div className="screen"><PlantsView state={state} /></div>}

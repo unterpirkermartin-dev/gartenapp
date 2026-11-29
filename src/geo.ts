@@ -120,3 +120,8 @@ export function toLocal(o: GardenObject, p: LatLng): [number, number] {
 export function scalePts(pts: LatLng[], c: LatLng, f: number): LatLng[] {
   return pts.map((p) => { const [x, y] = toXY(c, p); return toLL(c, [x * f, y * f]); });
 }
+/** Einheitsvektor (Ost, Nord) quer zur längsten Kante einer freien Form */
+export function polyPerp(pts: LatLng[]): [number, number] {
+  const o = pts[0], [ax, ay] = mainAxis(pts.map((p) => toXY(o, p)));
+  return [-ay, ax];
+}
