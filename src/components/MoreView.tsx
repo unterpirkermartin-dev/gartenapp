@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { exportData, importData, resetAll, type State } from '../store';
+import { AreasCard } from './Areas';
 
 export interface CheckItem { label: string; done: boolean; hint: string }
 
-export function MoreView({ checklist, pct, onBoundary, state }: { checklist: CheckItem[]; pct: number; onBoundary: () => void; state: State }) {
+export function MoreView({ checklist, pct, onArea, state }: { checklist: CheckItem[]; pct: number; onArea: (id: string) => void; state: State }) {
   const file = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
@@ -35,10 +36,11 @@ export function MoreView({ checklist, pct, onBoundary, state }: { checklist: Che
         {msg && <div className="note info">{msg}</div>}
       </div>
 
+      {state.garden && <AreasCard garden={state.garden} onEdit={onArea} onAdd={() => onArea('neu')} />}
+
       <div className="card">
         <h2 style={{ fontSize: 18 }}>Garten</h2>
         <p className="small muted">{state.garden?.address}</p>
-        <button className="btn secondary" onClick={onBoundary}>Grundstücksgrenze bearbeiten</button>
         {confirmReset ? <div className="row"><button className="btn danger grow" onClick={resetAll}>Alles löschen</button><button className="btn secondary" onClick={() => setConfirmReset(false)}>Abbrechen</button></div>
           : <button className="btn danger" onClick={() => setConfirmReset(true)}>Garten zurücksetzen</button>}
       </div>

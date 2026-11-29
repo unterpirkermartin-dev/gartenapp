@@ -4,9 +4,9 @@ import { createBaseMap, currentLayer, LAYER_LABEL, type LayerId } from '../mapba
 import { polygonArea } from '../geo';
 import type { LatLng } from '../store';
 
-interface Props { center: LatLng; initial?: LatLng[]; onDone: (pts: LatLng[], zoom: number) => void; onBack?: () => void }
+interface Props { center: LatLng; initial?: LatLng[]; title?: string; others?: LatLng[][]; onDone: (pts: LatLng[], zoom: number) => void; onBack?: () => void }
 
-export function BoundaryEditor({ center, initial, onDone, onBack }: Props) {
+export function BoundaryEditor({ center, initial, title, others, onDone, onBack }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
@@ -20,6 +20,8 @@ export function BoundaryEditor({ center, initial, onDone, onBack }: Props) {
     base.current = createBaseMap(el.current, center, 19, true);
     const map = base.current.map;
     mapRef.current = map;
+    others?.forEach((o) => o.length >= 3 && L.polygon(o, { color: '#fff', weight: 2, opacity: 0.6, fill: false, interactive: false }).addTo(map));
+    if (initial && initial.length >= 3) map.fitBounds(L.latLngBounds(initial), { padding: [40, 40], maxZoom: 20 });
     layer.current = L.layerGroup().addTo(map);
     map.on('click', (e: L.LeafletMouseEvent) => setPts((p) => [...p, [e.latlng.lat, e.latlng.lng]]));
     return () => { map.remove(); };
@@ -45,7 +47,7 @@ export function BoundaryEditor({ center, initial, onDone, onBack }: Props) {
       <div className="setup-map">
         <div ref={el} className="map" />
         <div className="map-top">
-          <span className="pill dark">{pts.length < 3 ? `Tippe die Ecken deines Grundstücks an (${pts.length} gesetzt)` : `${pts.length} Ecken · ca. ${Math.round(area)} m²`}</span>
+          <span className="pill dark">{title ? `${title}: ` : ''}{pts.length < 3 ? `Tippe die Ecken der Fläche an (${pts.length} gesetzt)` : `${pts.length} Ecken · ca. ${Math.round(area)} m²`}</span>
           <button className="pill" onClick={() => base.current && setLayerName(base.current.nextLayer())}>{LAYER_LABEL[layerName]} ⇄</button>
           <button className="pill" aria-pressed={kat} onClick={() => { base.current?.setKataster(!kat); setKat(!kat); }}>Grundstücksgrenzen {kat ? 'aus' : 'ein'}</button>
         </div>

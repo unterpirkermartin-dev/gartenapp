@@ -1,42 +1,15 @@
 import { useState } from 'react';
-import { setState, type LatLng } from '../store';
+import { setState } from '../store';
 import { BoundaryEditor } from './BoundaryEditor';
-
-interface Hit { display_name: string; lat: string; lon: string }
+import { LocationPicker, type Loc } from './LocationPicker';
 
 export function Setup() {
   const [step, setStep] = useState(0);
-  const [q, setQ] = useState('');
-  const [hits, setHits] = useState<Hit[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  const [loc, setLoc] = useState<{ center: LatLng; address: string } | null>(null);
-
-  async function search() {
-    setBusy(true); setErr(''); setHits([]);
-    try {
-      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=at,de,ch,it&accept-language=de&q=${encodeURIComponent(q)}`;
-      const res = await fetch(url);
-      const data: Hit[] = await res.json();
-      if (!data.length) setErr('Nichts gefunden. Versuche es mit Straße, Hausnummer und Ort.');
-      setHits(data);
-    } catch { setErr('Suche nicht erreichbar. Prüfe die Internetverbindung oder nutze den Standort.'); }
-    setBusy(false);
-  }
-  function gps() {
-    setErr('');
-    if (!navigator.geolocation) { setErr('Dein Gerät unterstützt keine Standortabfrage.'); return; }
-    setBusy(true);
-    navigator.geolocation.getCurrentPosition(
-      (p) => { setBusy(false); setLoc({ center: [p.coords.latitude, p.coords.longitude], address: 'Aktueller Standort' }); },
-      () => { setBusy(false); setErr('Standort nicht verfügbar. Bitte Standortfreigabe erlauben oder Adresse eingeben.'); },
-      { enableHighAccuracy: true, timeout: 15000 }
-    );
-  }
+  const [loc, setLoc] = useState<Loc | null>(null);
 
   if (step === 2 && loc) {
-    return <BoundaryEditor center={loc.center} onBack={() => setStep(1)}
-      onDone={(boundary, zoom) => setState((s) => ({ ...s, garden: { lat: loc.center[0], lng: loc.center[1], zoom, address: loc.address, boundary } }))} />;
+    return <BoundaryEditor center={loc.center} title="Hauptgarten" onBack={() => setStep(1)}
+      onDone={(boundary, zoom) => setState((s) => ({ ...s, garden: { lat: loc.center[0], lng: loc.center[1], zoom, address: loc.address, boundary, areas: [{ id: 'haupt', name: 'Hauptgarten', boundary }] } }))} />;
   }
 
   return (
@@ -46,31 +19,16 @@ export function Setup() {
         <h1 style={{ fontSize: 30, lineHeight: 1.15 }}>Richten wir deinen Garten ein</h1>
         <p className="muted" style={{ fontSize: 16, lineHeight: 1.5 }}>In wenigen Minuten steht deine Gartenkarte. Danach weiß die App, was wann in deinem Garten zu tun ist.</p>
         <div className="row"><span className="step-num">1</span>Standort angeben</div>
-        <div className="row"><span className="step-num">2</span>Grundstück auf dem Luftbild markieren</div>
-        <div className="row muted"><span className="step-num" style={{ background: 'var(--chip)', color: 'var(--muted)' }}>3</span>Danach Haus, Bäume und Beete auf der Karte ergänzen</div>
+        <div className="row"><span className="step-num">2</span>Erste Gartenfläche auf dem Luftbild markieren</div>
+        <div className="row muted"><span className="step-num" style={{ background: 'var(--chip)', color: 'var(--muted)' }}>3</span>Weitere Flächen, Haus, Bäume und Beete ergänzen</div>
         <button className="btn primary block" onClick={() => setStep(1)}>Los geht’s</button>
         <p className="small muted">Deine Daten bleiben auf diesem Gerät. Unter „Mehr“ kannst du eine Sicherung speichern.</p>
       </>}
       {step === 1 && <>
         <p className="small muted">Schritt 1 von 2</p>
         <h2 style={{ fontSize: 26 }}>Wo liegt dein Garten?</h2>
-        <p className="muted">Damit kennt die App das Luftbild, dein Klima und den Sonnenstand.</p>
-        <form className="field" onSubmit={(e) => { e.preventDefault(); if (q.trim().length > 2) search(); }}>
-          <label className="label" htmlFor="addr">Adresse</label>
-          <div className="row">
-            <input id="addr" className="input grow" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Straße Hausnummer, Ort" autoComplete="street-address" />
-            <button className="btn primary" type="submit" disabled={busy || q.trim().length < 3}>Suchen</button>
-          </div>
-        </form>
-        {hits.length > 0 && <div className="card" style={{ padding: 6 }}>
-          {hits.map((h) => (
-            <button key={h.lat + h.lon} className="linkbtn" style={{ padding: '10px 10px', color: 'var(--ink)', fontWeight: 500 }}
-              onClick={() => { setLoc({ center: [+h.lat, +h.lon], address: h.display_name }); setHits([]); }}>{h.display_name}</button>
-          ))}
-        </div>}
-        <button className="btn outline block" onClick={gps} disabled={busy}>Aktuellen Standort verwenden</button>
-        {err && <div className="note bad">{err}</div>}
-        {loc && <div className="note good"><strong>Gefunden:</strong> {loc.address}</div>}
+        <p className="muted">Hast du mehrere Gartenflächen, beginne mit der wichtigsten. Weitere fügst du danach unter „Mehr“ hinzu.</p>
+        <LocationPicker value={loc} onChange={setLoc} />
         <div className="row">
           <button className="btn secondary" onClick={() => setStep(0)}>Zurück</button>
           <button className="btn primary grow" disabled={!loc} onClick={() => setStep(2)}>Weiter zum Luftbild</button>

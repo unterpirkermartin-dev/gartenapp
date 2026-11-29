@@ -25,7 +25,17 @@ export interface GardenObject {
   log?: LogEntry[];
 }
 
-export interface Garden { lat: number; lng: number; zoom: number; address: string; boundary: LatLng[] }
+export interface Area { id: string; name: string; boundary: LatLng[] }
+export interface Garden { lat: number; lng: number; zoom: number; address: string; boundary: LatLng[]; areas?: Area[] }
+
+/** Gartenflächen (ältere Daten hatten nur eine Grenze) */
+export function getAreas(g: Garden): Area[] {
+  if (g.areas) return g.areas;
+  return g.boundary.length ? [{ id: 'haupt', name: 'Hauptgarten', boundary: g.boundary }] : [];
+}
+export function saveAreas(areas: Area[]) {
+  setState((s) => (s.garden ? { ...s, garden: { ...s.garden, areas, boundary: areas[0]?.boundary ?? [] } } : s));
+}
 
 export interface State {
   v: 1;

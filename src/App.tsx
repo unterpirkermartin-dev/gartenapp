@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { KINDS, setState, useStore } from './store';
+import { KINDS, getAreas, useStore } from './store';
 import { Setup } from './components/Setup';
 import { MapView } from './components/MapView';
 import { ObjectSheet } from './components/ObjectSheet';
 import { TasksView } from './components/TasksView';
 import { PlantsView } from './components/PlantsView';
 import { MoreView, type CheckItem } from './components/MoreView';
-import { BoundaryEditor } from './components/BoundaryEditor';
+import { AreaFlow } from './components/Areas';
 import { planningContext, tasksForMonth } from './logic/garden';
 
 type Tab = 'karte' | 'aufgaben' | 'pflanzen' | 'mehr';
@@ -24,19 +24,18 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('karte');
   const [selected, setSelected] = useState<string | null>(null);
   const [openSuggest, setOpenSuggest] = useState(false);
-  const [editBoundary, setEditBoundary] = useState(false);
+  const [areaEdit, setAreaEdit] = useState<string | null>(null);
   // Ab Oktober wird automatisch die kommende Saison geplant
   const [year, setYear] = useState(() => planningContext().year);
 
   if (!state.garden) return <Setup />;
   const g = state.garden;
-  if (editBoundary) return <BoundaryEditor center={[g.lat, g.lng]} initial={g.boundary} onBack={() => setEditBoundary(false)}
-    onDone={(boundary) => { setState((s) => ({ ...s, garden: { ...g, boundary } })); setEditBoundary(false); }} />;
+  if (areaEdit) return <AreaFlow garden={g} areaId={areaEdit} onClose={() => setAreaEdit(null)} />;
 
   const objs = state.objects;
   const checklist: CheckItem[] = [
     { label: 'Standort', done: true, hint: '' },
-    { label: 'Grundstücksgrenze', done: g.boundary.length >= 3, hint: 'Unter „Garten“ die Grenze einzeichnen.' },
+    { label: 'Gartenflächen', done: getAreas(g).length > 0, hint: 'Unter „Gartenflächen“ eine Fläche einzeichnen.' },
     { label: 'Haus mit Höhe', done: objs.some((o) => o.kind === 'haus'), hint: 'Auf der Karte + tippen, Haus wählen. Wichtig für die Sonnenkarte.' },
     { label: 'Obstbäume mit Art', done: objs.some((o) => KINDS[o.kind].tree && o.species), hint: 'Baum anlegen und die Art wählen, dann kommen Schnitttermine.' },
     { label: 'Beete und Töpfe', done: objs.some((o) => KINDS[o.kind].plantable), hint: 'Beete, Hochbeete und Töpfe auf der Karte platzieren.' },
@@ -57,7 +56,7 @@ export default function App() {
       </div>
       {tab === 'aufgaben' && <div className="screen"><TasksView state={state} onShow={(id, sug) => { setSelected(id); setOpenSuggest(!!sug); setTab('karte'); }} /></div>}
       {tab === 'pflanzen' && <div className="screen"><PlantsView state={state} /></div>}
-      {tab === 'mehr' && <div className="screen"><MoreView state={state} checklist={checklist} pct={pct} onBoundary={() => setEditBoundary(true)} /></div>}
+      {tab === 'mehr' && <div className="screen"><MoreView state={state} checklist={checklist} pct={pct} onArea={setAreaEdit} /></div>}
       <nav className="tabs" aria-label="Hauptnavigation">
         {(Object.keys(labels) as Tab[]).map((t) => (
           <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>

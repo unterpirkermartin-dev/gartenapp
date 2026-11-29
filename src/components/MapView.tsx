@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { createBaseMap, currentLayer, LAYER_LABEL, type LayerId } from '../mapbase';
-import { KINDS, addObject, plantingsOf, updateObject, type ObjKind, type State } from '../store';
+import { KINDS, addObject, getAreas, plantingsOf, updateObject, type ObjKind, type State } from '../store';
 import { rectCorners, rectStrips } from '../geo';
 import { PLANT_BY_ID, familyColor } from '../data/plants';
 import { STATUS_COLOR, objectStatus } from '../logic/garden';
@@ -17,6 +17,9 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
   const group = useRef<L.LayerGroup | null>(null);
   const base = useRef<ReturnType<typeof createBaseMap> | null>(null);
   const [kat, setKat] = useState(false);
+  const [areaMenu, setAreaMenu] = useState(false);
+  const areaList = state.garden ? getAreas(state.garden) : [];
+  const flyTo = (b: [number, number][]) => { mapRef.current?.flyToBounds(L.latLngBounds(b), { padding: [24, 24], maxZoom: 21 }); setAreaMenu(false); };
   const [zoom, setZoom] = useState(state.garden?.zoom ?? 19);
   const [adding, setAdding] = useState<ObjKind | null>(null);
   const [palette, setPalette] = useState(false);
@@ -29,7 +32,8 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
     const g = state.garden; if (!el.current || !g) return;
     base.current = createBaseMap(el.current, [g.lat, g.lng], g.zoom);
     const map = base.current.map;
-    if (g.boundary.length >= 3) map.fitBounds(L.latLngBounds(g.boundary), { padding: [24, 24], maxZoom: 21 });
+    const all = getAreas(g).flatMap((a) => a.boundary);
+    if (all.length >= 3) map.fitBounds(L.latLngBounds(all), { padding: [24, 24], maxZoom: 21 });
     mapRef.current = map;
     group.current = L.layerGroup().addTo(map);
     map.on('zoomend', () => setZoom(map.getZoom()));
@@ -54,8 +58,13 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
     const g = group.current; if (!g) return;
     g.clearLayers();
     const garden = state.garden;
-    if (garden && garden.boundary.length >= 3)
-      L.polygon(garden.boundary, { color: '#fff', weight: 2, dashArray: '8 6', fill: false, interactive: false }).addTo(g);
+    const areas = garden ? getAreas(garden) : [];
+    for (const a of areas) {
+      if (a.boundary.length < 3) continue;
+      L.polygon(a.boundary, { color: '#fff', weight: 2, dashArray: '8 6', fill: false, interactive: false }).addTo(g);
+      if (areas.length > 1 && zoom >= 17) L.tooltip({ permanent: true, direction: 'top', className: 'lbl', interactive: false })
+        .setLatLng(a.boundary.reduce((m, p) => (p[0] > m[0] ? p : m))).setContent(esc(a.name)).addTo(g);
+    }
 
     const showNames = zoom >= 19;
     const detail = zoom >= 21;
@@ -108,10 +117,15 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
         {adding ? <button className="pill" onClick={() => setAdding(null)}>Abbrechen</button>
           : <>
             <button className="pill" onClick={() => base.current && setLayerName(base.current.nextLayer())}>{LAYER_LABEL[layerName]} ⇄</button>
+            {areaList.length > 1 && <button className="pill" aria-expanded={areaMenu} onClick={() => setAreaMenu(!areaMenu)}>Flächen ▾</button>}
             <button className="pill" aria-pressed={kat} onClick={() => { base.current?.setKataster(!kat); setKat(!kat); }}>Grenzen {kat ? 'aus' : 'ein'}</button>
           </>}
         {!adding && zoom < 21 && state.objects.some((o) => plantingsOf(o, year).length) && <span className="pill dark small">Hineinzoomen zeigt die Pflanzen</span>}
       </div>
+      {areaMenu && <div className="card" style={{ position: 'absolute', top: 64, left: 12, zIndex: 650, padding: 6, boxShadow: '0 2px 10px rgba(0,0,0,0.25)' }}>
+        {areaList.map((a) => <button key={a.id} className="linkbtn" style={{ padding: '10px 12px', color: 'var(--ink)' }} onClick={() => flyTo(a.boundary)}>{a.name}</button>)}
+        <button className="linkbtn" style={{ padding: '10px 12px' }} onClick={() => flyTo(areaList.flatMap((a) => a.boundary))}>Alle Flächen zeigen</button>
+      </div>}
       {!selected && !adding && <>
         <div className="legend" aria-label="Legende">
           <div className="row" style={{ gap: 6 }}><span className="dot" style={{ background: STATUS_COLOR.ok }} />Alles erledigt</div>
