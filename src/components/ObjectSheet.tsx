@@ -10,12 +10,21 @@ interface Props { state: State; obj: GardenObject; onClose: () => void; year: nu
 
 function Num({ label, value, onChange, step = 0.1, min = 0.1, unit = 'm' }: { label: string; value: number; onChange: (v: number) => void; step?: number; min?: number; unit?: string }) {
   const id = useMemo(uid, []);
+  const shown = String(Math.round(value * 100) / 100).replace('.', ',');
+  const [text, setText] = useState<string | null>(null); // null = nicht in Bearbeitung
   return (
     <div className="field grow">
       <label className="label" htmlFor={id}>{label}</label>
       <div className="row" style={{ gap: 6 }}>
-        <input id={id} className="input" type="number" inputMode="decimal" step={step} min={min} value={Math.round(value * 100) / 100}
-          onChange={(e) => { const v = parseFloat(e.target.value.replace(',', '.')); if (!isNaN(v) && v >= min) onChange(v); }} />
+        <input id={id} className="input" type="text" inputMode="decimal" value={text ?? shown} data-step={step}
+          onFocus={(e) => { setText(shown); e.target.select(); }}
+          onChange={(e) => {
+            const t = e.target.value.replace(/[^0-9.,]/g, '');
+            setText(t);
+            const v = parseFloat(t.replace(',', '.'));
+            if (!isNaN(v) && v >= min) onChange(v);
+          }}
+          onBlur={() => setText(null)} />
         <span className="small muted">{unit}</span>
       </div>
     </div>
@@ -59,7 +68,7 @@ export function ObjectSheet({ state, obj, onClose, year, setYear, openSuggest }:
   if (collapsed && view === 'main') return (
     <div className="sheet"><div className="grabber" />{head}
       <div className="sheet-body" style={{ paddingTop: 10, paddingBottom: 14 }}>
-        <p className="small muted">Griff ✥ zieht das ganze Objekt, Griff ⟳ dreht es{obj.poly ? ', weiße Punkte verschieben einzelne Ecken' : ''}.</p>
+        <p className="small muted">Grün ✥ verschiebt, blau ändert die Größe{!k.round ? ', orange ⟳ dreht' : ''}{obj.poly ? ', weiße Punkte verschieben einzelne Ecken' : ''}.</p>
         {rotateBtns}
       </div>
     </div>
@@ -155,7 +164,7 @@ export function ObjectSheet({ state, obj, onClose, year, setYear, openSuggest }:
               <input id="angle" type="range" min={0} max={179} value={obj.angle} onChange={(e) => set({ angle: +e.target.value })} style={{ width: '100%', height: 32 }} />
             </div>
           </>}
-        <p className="small muted">Auf der Karte: Griff ✥ in der Mitte zum Verschieben{!k.round ? ', Griff ⟳ zum Drehen' : ''}. Mit „Karte zeigen“ klappst du den Steckbrief ein.</p>
+        <p className="small muted">Auf der Karte: grüner Griff ✥ verschiebt, blaue Griffe ändern die Größe{!k.round ? ', oranger Griff ⟳ dreht' : ''}. Mit „Karte zeigen“ klappst du den Steckbrief ein.</p>
 
         <div className="section-title">Tagebuch</div>
         <div className="row">

@@ -14,7 +14,7 @@ export function dist(a: LatLng, b: LatLng): number {
   return Math.hypot(dx, dy);
 }
 /** lokale Koordinate (u entlang Breite, v entlang Länge) im gedrehten Rechteck -> LatLng */
-function local(o: GardenObject, u: number, v: number): LatLng {
+export function local(o: GardenObject, u: number, v: number): LatLng {
   const a = (o.angle * Math.PI) / 180;
   const dx = u * Math.cos(a) + v * Math.sin(a);
   const dy = -u * Math.sin(a) + v * Math.cos(a);
@@ -109,4 +109,14 @@ export function rotatePts(pts: LatLng[], c: LatLng, deg: number): LatLng[] {
 export function bearing(c: LatLng, p: LatLng): number {
   const [x, y] = toXY(c, p);
   return (Math.atan2(x, y) * 180) / Math.PI;
+}
+
+/** Punkt in lokale Rechteck-Koordinaten (u quer, v entlang der Länge) umrechnen */
+export function toLocal(o: GardenObject, p: LatLng): [number, number] {
+  const a = (o.angle * Math.PI) / 180, [x, y] = toXY(o.center, p);
+  return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+}
+/** Punkte vom Zentrum aus skalieren */
+export function scalePts(pts: LatLng[], c: LatLng, f: number): LatLng[] {
+  return pts.map((p) => { const [x, y] = toXY(c, p); return toLL(c, [x * f, y * f]); });
 }

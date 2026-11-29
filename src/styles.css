@@ -93,6 +93,7 @@ textarea.input { height: auto; min-height: 72px; padding: 10px 14px; }
 .lbl::before { display: none; }
 .lbl-plant { background: rgba(20,28,18,0.78); color: #fff; }
 .handle { width: 36px !important; height: 36px !important; margin: -18px 0 0 -18px !important; border-radius: 18px; background: #fff; border: 3px solid var(--green); box-shadow: 0 2px 6px rgba(0,0,0,0.35); display: flex; align-items: center; justify-content: center; color: var(--green); font-size: 16px; }
+.handle.resize { border-color: #2D5DA8; color: #2D5DA8; font-size: 17px; }
 .handle.rotate { border-color: #B86400; color: #B86400; font-size: 18px; }
 .vertex { width: 16px !important; height: 16px !important; margin: -8px 0 0 -8px !important; border-radius: 8px; background: #fff; border: 3px solid var(--green); }
 .leaflet-container { font-family: inherit; }

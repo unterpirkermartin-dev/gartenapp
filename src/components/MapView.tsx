@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { createBaseMap, currentLayer, LAYER_LABEL, type LayerId } from '../mapbase';
 import { KINDS, addObject, getAreas, plantingsOf, rotateObject, updateObject, type ObjKind, type State } from '../store';
-import { bearing, centroid, offset, polyExtent, polyStrips, rectCorners, rectStrips, rotatePts, translate } from '../geo';
+import { bearing, centroid, dist, local, offset, polygonArea, scalePts, toLocal, polyExtent, polyStrips, rectCorners, rectStrips, rotatePts, translate } from '../geo';
 import { PLANT_BY_ID, familyColor } from '../data/plants';
 import { STATUS_COLOR, objectStatus } from '../logic/garden';
 
@@ -149,11 +149,46 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
         });
         if (!k.round) {
           // Drehgriff oberhalb des Objekts
-          const r = Math.max(o.w, o.l) / 2 + Math.max(1, mpp * 30);
+          const r = Math.max(o.w, o.l) / 2 + Math.max(1, mpp * 55);
           const rot = L.marker(offset(o.center, 0, r), { draggable: true, icon: L.divIcon({ className: 'handle rotate', html: '⟳', iconSize: [36, 36] }), keyboard: false, title: 'Drehen' }).addTo(g);
           const degOf = () => { const ll = rot.getLatLng(); return Math.round(bearing(o.center, [ll.lat, ll.lng])); };
           rot.on('drag', () => { const d = degOf(); showGhost(outline(o.center, d), `${d > 0 ? '+' : ''}${d}°`); });
           rot.on('dragend', () => rotateObject(o, degOf(), rotatePts));
+        }
+        // Größe ändern
+        const fmt = (n: number) => (Math.round(n * 10) / 10).toLocaleString('de-AT');
+        const resizeIcon = (html: string) => L.divIcon({ className: 'handle resize', html, iconSize: [36, 36] });
+        if (k.round) {
+          const rh = L.marker(offset(o.center, o.w / 2, 0), { draggable: true, icon: resizeIcon('↔'), keyboard: false, title: 'Größe ändern' }).addTo(g);
+          const diam = () => { const ll = rh.getLatLng(); return Math.max(0.1, 2 * dist(o.center, [ll.lat, ll.lng])); };
+          rh.on('drag', () => { const d = diam(); showGhost(null, `Ø ${fmt(d)} m`, o.center); (ghost as L.Circle | null)?.setRadius(d / 2); });
+          rh.on('dragend', () => { const d = diam(); updateObject(o.id, { w: d, l: d }); });
+        } else if (!o.poly) {
+          // Rechteck: Länge und Breite getrennt, die gegenüberliegende Kante bleibt stehen
+          const pad = mpp * 26; // Griffe etwas außerhalb der Kante, damit sie nicht den Verschiebe-Griff verdecken
+          const sizeFrom = (axis: 'l' | 'w', ll: L.LatLng) => {
+            const [u, v] = toLocal(o, [ll.lat, ll.lng]);
+            const val = Math.max(0.2, (axis === 'l' ? v + o.l / 2 : u + o.w / 2) - pad);
+            const shift = (val - o[axis]) / 2;
+            const center = axis === 'l' ? local(o, 0, shift) : local(o, shift, 0);
+            return { [axis]: val, center } as { l?: number; w?: number; center: [number, number] };
+          };
+          (['l', 'w'] as const).forEach((axis) => {
+            const pos = axis === 'l' ? local(o, 0, o.l / 2 + pad) : local(o, o.w / 2 + pad, 0);
+            const m = L.marker(pos, { draggable: true, icon: resizeIcon(axis === 'l' ? '↕' : '↔'), keyboard: false, title: axis === 'l' ? 'Länge ändern' : 'Breite ändern' }).addTo(g);
+            m.on('drag', () => {
+              const nx = { ...o, ...sizeFrom(axis, m.getLatLng()) };
+              showGhost(rectCorners(nx), `${fmt(nx.w)} × ${fmt(nx.l)} m`);
+            });
+            m.on('dragend', () => updateObject(o.id, sizeFrom(axis, m.getLatLng())));
+          });
+        } else {
+          // Freie Form: gleichmäßig vergrößern oder verkleinern
+          const r0 = Math.max(o.w, o.l) / 2 + Math.max(0.5, mpp * 25);
+          const sh = L.marker(offset(o.center, r0, 0), { draggable: true, icon: resizeIcon('⤢'), keyboard: false, title: 'Größe ändern' }).addTo(g);
+          const scaled = () => { const ll = sh.getLatLng(); return scalePts(o.poly!, o.center, Math.max(0.05, dist(o.center, [ll.lat, ll.lng]) / r0)); };
+          sh.on('drag', () => { const pts = scaled(); showGhost(pts, `ca. ${fmt(polygonArea(pts))} m²`); });
+          sh.on('dragend', () => { const poly = scaled(); updateObject(o.id, { poly, ...polyExtent(poly) }); });
         }
         o.poly?.forEach((pt, i) => {
           const v = L.marker(pt, { draggable: true, icon: L.divIcon({ className: 'vertex', iconSize: [16, 16] }), keyboard: false, title: 'Ecke verschieben' }).addTo(g);
