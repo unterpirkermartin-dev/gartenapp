@@ -5,6 +5,8 @@ import { KINDS, addObject, getAreas, plantingsOf, rotateObject, updateObject, ty
 import { bearing, centroid, dist, local, offset, polygonArea, scalePts, toLocal, polyExtent, polyStrips, rectCorners, rectStrips, rotatePts, translate } from '../geo';
 import { PLANT_BY_ID, familyColor } from '../data/plants';
 import { STATUS_COLOR, objectStatus } from '../logic/garden';
+import { gridImage, sunColor, sunGrid, toXY, type SunGrid } from '../logic/sun';
+import { MONTH_NAMES } from '../data/monthly';
 
 interface Props { state: State; active: boolean; selected: string | null; onSelect: (id: string | null) => void; year: number; setupPct: number; onSetup: () => void }
 
@@ -18,6 +20,12 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
   const base = useRef<ReturnType<typeof createBaseMap> | null>(null);
   const [kat, setKat] = useState(false);
   const [areaMenu, setAreaMenu] = useState(false);
+  const [sunMode, setSunMode] = useState(false);
+  const [sunMonth, setSunMonth] = useState(6);
+  const [sunBusy, setSunBusy] = useState(false);
+  const sunLayer = useRef<L.LayerGroup | null>(null);
+  const grids = useRef<SunGrid[]>([]);
+  const sunModeRef = useRef(false); sunModeRef.current = sunMode;
   const areaList = state.garden ? getAreas(state.garden) : [];
   const flyTo = (b: [number, number][]) => { mapRef.current?.flyToBounds(L.latLngBounds(b), { padding: [24, 24], maxZoom: 21 }); setAreaMenu(false); };
   const [zoom, setZoom] = useState(state.garden?.zoom ?? 19);
@@ -46,9 +54,24 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
     if (all.length >= 3) map.fitBounds(L.latLngBounds(all), { padding: [24, 24], maxZoom: 21 });
     mapRef.current = map;
     group.current = L.layerGroup().addTo(map);
+    map.createPane('sun').style.zIndex = '350';
+    sunLayer.current = L.layerGroup().addTo(map);
     map.on('zoomend', () => setZoom(map.getZoom()));
     map.on('click', (e: L.LeafletMouseEvent) => {
       const k = addingRef.current;
+      if (sunModeRef.current) {
+        // Sonnenstunden an der angetippten Stelle anzeigen
+        for (const gr of grids.current) {
+          const [x, y] = toXY(gr.origin, [e.latlng.lat, e.latlng.lng]);
+          const i = Math.floor((x - gr.x0) / gr.cell), j = Math.floor((y - gr.y0) / gr.cell);
+          if (i >= 0 && j >= 0 && i < gr.nx && j < gr.ny && gr.mask[j * gr.nx + i]) {
+            const h = gr.hours[j * gr.nx + i];
+            L.popup({ closeButton: false }).setLatLng(e.latlng).setContent(`<strong>${(Math.round(h * 10) / 10).toLocaleString('de-AT')} Std.</strong> Sonne`).openOn(map);
+            return;
+          }
+        }
+        return;
+      }
       if (k && drawingRef.current) setDrawPts((p) => [...p, [e.latlng.lat, e.latlng.lng]]);
       else if (k) { const o = addObject(k, [e.latlng.lat, e.latlng.lng]); setAdding(null); selectRef.current(o.id); }
       else selectRef.current(null);
@@ -56,6 +79,25 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
     setZoom(map.getZoom());
     return () => { map.remove(); };
   }, []); // eslint-disable-line
+
+  // Sonnenkarte berechnen
+  useEffect(() => {
+    const layer = sunLayer.current; if (!layer) return;
+    layer.clearLayers(); grids.current = []; mapRef.current?.closePopup();
+    if (!sunMode || !state.garden) return;
+    setSunBusy(true);
+    const t = setTimeout(() => {
+      for (const a of getAreas(state.garden!)) {
+        if (a.boundary.length < 3) continue;
+        const gr = sunGrid(a.boundary, state.objects, sunMonth);
+        grids.current.push(gr);
+        const img = gridImage(gr);
+        L.imageOverlay(img.url, img.bounds, { pane: 'sun', interactive: false, className: 'sun-img' }).addTo(layer);
+      }
+      setSunBusy(false);
+    }, 30);
+    return () => clearTimeout(t);
+  }, [sunMode, sunMonth, state.objects, state.garden]);
 
   useEffect(() => { if (active) setTimeout(() => mapRef.current?.invalidateSize(), 50); }, [active]);
 
@@ -214,6 +256,7 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
         {adding ? <button className="pill" onClick={cancelAdd}>Abbrechen</button>
           : <>
             <button className="pill" onClick={() => base.current && setLayerName(base.current.nextLayer())}>{LAYER_LABEL[layerName]} ⇄</button>
+            <button className="pill" aria-pressed={sunMode} style={sunMode ? { background: '#F2C14E' } : undefined} onClick={() => setSunMode(!sunMode)}>☀ Sonne {sunMode ? 'aus' : ''}</button>
             {areaList.length > 1 && <button className="pill" aria-expanded={areaMenu} onClick={() => setAreaMenu(!areaMenu)}>Flächen ▾</button>}
             <button className="pill" aria-pressed={kat} onClick={() => { base.current?.setKataster(!kat); setKat(!kat); }}>Grenzen {kat ? 'aus' : 'ein'}</button>
           </>}
@@ -230,7 +273,19 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
         {areaList.map((a) => <button key={a.id} className="linkbtn" style={{ padding: '10px 12px', color: 'var(--ink)' }} onClick={() => flyTo(a.boundary)}>{a.name}</button>)}
         <button className="linkbtn" style={{ padding: '10px 12px' }} onClick={() => flyTo(areaList.flatMap((a) => a.boundary))}>Alle Flächen zeigen</button>
       </div>}
-      {!selected && !adding && <>
+      {sunMode && !selected && <div className="setup-bar" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 600 }}>
+        <div className="row between"><strong>Sonnenstunden am 15. {MONTH_NAMES[sunMonth - 1]}</strong>{sunBusy && <span className="small muted">Berechne …</span>}</div>
+        <div className="chips" role="group" aria-label="Monat">
+          {[3, 4, 5, 6, 7, 8, 9, 10].map((m) => <button key={m} className="chip" aria-pressed={m === sunMonth} onClick={() => setSunMonth(m)}>{MONTH_NAMES[m - 1].slice(0, 3)}</button>)}
+        </div>
+        <div className="row" style={{ gap: 6 }} aria-label="Farbskala">
+          <span className="small">0</span>
+          <div className="grow" style={{ height: 12, borderRadius: 6, background: `linear-gradient(90deg, ${[0, 2, 4, 6, 9, 13].map((h) => `rgb(${sunColor(h).join(',')})`).join(',')})` }} />
+          <span className="small">13 Std.</span>
+        </div>
+        <p className="small muted">Unter 3 Std. schattig, 3–6 Std. Halbschatten, über 6 Std. sonnig. Tippe auf eine Stelle für den genauen Wert. Berechnet aus Sonnenstand, Höhen von Haus, Hecken und Bäumen (Laub je nach Monat), ohne Gelände und Bewölkung.</p>
+      </div>}
+      {!selected && !adding && !sunMode && <>
         <div className="legend" aria-label="Legende">
           <div className="row" style={{ gap: 6 }}><span className="dot" style={{ background: STATUS_COLOR.ok }} />Alles erledigt</div>
           <div className="row" style={{ gap: 6 }}><span className="dot" style={{ background: STATUS_COLOR.todo }} />Aufgabe offen</div>

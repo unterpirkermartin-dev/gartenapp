@@ -5,6 +5,7 @@ import { TREES, TREE_BY_ID, TREE_FORMS } from '../data/trees';
 import { monthRange } from '../data/monthly';
 import { bedPlan, checkBed, planningContext, relation, suggestFor } from '../logic/garden';
 import { local, offset, polygonArea, polyPerp, rotatePts } from '../geo';
+import { bedSunHours, sunCategory } from '../logic/sun';
 
 interface Props { state: State; obj: GardenObject; onClose: () => void; onSelect: (id: string) => void; year: number; setYear: (y: number) => void; openSuggest?: boolean }
 
@@ -84,6 +85,9 @@ export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, open
     return k.round ? offset(obj.center, gap, 0) : local(obj, gap, 0);
   };
   const conflicts = k.plantable ? checkBed(state, obj, year) : [];
+  const hasCasters = state.objects.some((o) => o.height && o.id !== obj.id);
+  const sunH = k.plantable && hasCasters ? bedSunHours(obj, state.objects) : null;
+  const sunCat = sunH !== null ? sunCategory(sunH) : null;
   const species = obj.species ? TREE_BY_ID[obj.species] : undefined;
 
   return (
@@ -126,6 +130,10 @@ export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, open
               {(Object.keys(SUN_LABEL) as Sun[]).map((s) => <option key={s} value={s}>{SUN_LABEL[s]}</option>)}
             </select>
           </div>
+          {sunH !== null && sunCat && <div className={`note ${sunCat === (obj.sun ?? 'voll') ? 'good' : 'info'}`}>
+            <div>Laut Sonnenkarte: <strong>Ø {(Math.round(sunH * 10) / 10).toLocaleString('de-AT')} Std. Sonne</strong> pro Tag von Mai bis August, also {SUN_LABEL[sunCat].split(' (')[0].toLowerCase()}.</div>
+            {sunCat !== (obj.sun ?? 'voll') && <button className="btn small primary" style={{ marginTop: 8 }} onClick={() => set({ sun: sunCat })}>Übernehmen</button>}
+          </div>}
         </>}
 
         {k.tree && <>
