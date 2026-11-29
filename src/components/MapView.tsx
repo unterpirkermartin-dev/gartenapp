@@ -96,7 +96,7 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
         for (const a of missing) loaded.set(a.id, await loadHorizon(centroid(a.boundary), (m) => !cancelled && setHorizonMsg(missing.length > 1 ? `${a.name}: ${m}` : m)));
         if (cancelled) return;
         saveAreas(getAreas(getState().garden!).map((a) => (loaded.has(a.id) ? { ...a, horizon: loaded.get(a.id) } : a)));
-      } catch { if (!cancelled) setHorizonMsg('Gelände konnte nicht geladen werden (keine Verbindung?). Die Karte rechnet vorerst ohne Berge.'); }
+      } catch { if (!cancelled) setHorizonMsg('Gelände konnte nicht geladen werden (keine Verbindung?). Die Karte rechnet vorerst ohne Berge. Schalte die Sonnenkarte später noch einmal ein.'); }
     })();
     return () => { cancelled = true; };
   }, [sunMode, state.garden]);
@@ -305,7 +305,7 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
           <span className="small">13 Std.</span>
         </div>
         {horizonMsg && <p className="small" style={{ fontWeight: 600 }}>⛰ {horizonMsg}</p>}
-        <p className="small muted">Unter 3 Std. schattig, 3–6 Std. Halbschatten, über 6 Std. sonnig. Tippe auf eine Stelle für den genauen Wert. Berechnet aus Sonnenstand, Bergen und Hängen in der Umgebung (Höhenmodell, ca. 90 m genau), Haus, Hecken und Bäumen (Laub je nach Monat), ohne Bewölkung.</p>
+        <p className="small muted">Unter 3 Std. schattig, 3–6 Std. Halbschatten, über 6 Std. sonnig. Tippe auf eine Stelle für den genauen Wert. Berechnet aus Sonnenstand, Bergen und Hängen in der Umgebung (Höhenmodell, nah ca. 25 m genau), Haus, Hecken und Bäumen (Laub je nach Monat), ohne Bewölkung.</p>
       </div>}
       {!selected && !adding && !sunMode && <>
         <div className="legend" aria-label="Legende">
