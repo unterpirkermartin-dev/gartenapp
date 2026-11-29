@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { createBaseMap, currentLayer, LAYER_LABEL, type LayerId } from '../mapbase';
 import { KINDS, addObject, getAreas, getState, saveAreas, plantingsOf, rotateObject, updateObject, type ObjKind, type State } from '../store';
-import { bearing, centroid, dist, local, offset, polygonArea, scalePts, toLocal, polyExtent, polyStrips, rectCorners, rectStrips, rotatePts, translate } from '../geo';
+import { snapToWall, bearing, centroid, dist, local, offset, polygonArea, scalePts, toLocal, polyExtent, polyStrips, rectCorners, rectStrips, rotatePts, translate } from '../geo';
 import { PLANT_BY_ID, familyColor } from '../data/plants';
 import { STATUS_COLOR, objectStatus } from '../logic/garden';
 import { gridImage, sunColor, sunGrid, toXY, type SunGrid } from '../logic/sun';
@@ -12,7 +12,7 @@ import { horizonSummary, loadHorizon } from '../logic/horizon';
 interface Props { state: State; active: boolean; selected: string | null; onSelect: (id: string | null) => void; year: number; setupPct: number; onSetup: () => void }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const ORDER: ObjKind[] = ['beet', 'hochbeet', 'topf', 'baum', 'strauch', 'glashaus', 'haus', 'hecke', 'kompost'];
+const ORDER: ObjKind[] = ['beet', 'hochbeet', 'topf', 'balkonkiste', 'baum', 'strauch', 'glashaus', 'haus', 'huette', 'hecke', 'kompost'];
 
 export function MapView({ state, active, selected, onSelect, year, setupPct, onSetup }: Props) {
   const el = useRef<HTMLDivElement>(null);
@@ -36,7 +36,7 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
   const [layerName, setLayerName] = useState<LayerId>(currentLayer());
   const [drawMode, setDrawMode] = useState(true); // Ecken antippen statt Standardgröße
   const [drawPts, setDrawPts] = useState<[number, number][]>([]);
-  const drawing = !!adding && drawMode && !KINDS[adding].round;
+  const drawing = !!adding && drawMode && !KINDS[adding].round && !KINDS[adding].tap;
   const drawingRef = useRef(false); drawingRef.current = drawing;
   const addingRef = useRef<ObjKind | null>(null);
   addingRef.current = adding;
@@ -75,7 +75,15 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
         return;
       }
       if (k && drawingRef.current) setDrawPts((p) => [...p, [e.latlng.lat, e.latlng.lng]]);
-      else if (k) { const o = addObject(k, [e.latlng.lat, e.latlng.lng]); setAdding(null); selectRef.current(o.id); }
+      else if (k) {
+        const o = addObject(k, [e.latlng.lat, e.latlng.lng]);
+        if (k === 'balkonkiste') {
+          // An die nächste Wand von Haus, Hütte, Glashaus oder Hecke anlegen
+          const snap = snapToWall(getState().objects, [e.latlng.lat, e.latlng.lng], o.w);
+          if (snap) updateObject(o.id, { center: snap.center, angle: snap.angle });
+        }
+        setAdding(null); selectRef.current(o.id);
+      }
       else selectRef.current(null);
     });
     setZoom(map.getZoom());
@@ -330,7 +338,7 @@ export function MapView({ state, active, selected, onSelect, year, setupPct, onS
               </button>
             ))}
           </div>
-          <p className="small muted">{drawMode ? 'Beete, Haus, Hecke und Co. zeichnest du Ecke für Ecke ein. Töpfe und Bäume setzt du mit einem Tipp, die Größe stellst du im Steckbrief ein.' : 'Danach tippst du auf die Stelle in der Karte. Maße, Drehung und Höhe stellst du im Steckbrief ein.'}</p>
+          <p className="small muted">{drawMode ? 'Beete, Haus, Hecke und Co. zeichnest du Ecke für Ecke ein. Töpfe, Balkonkisten und Bäume setzt du mit einem Tipp. Eine Balkonkiste legt sich automatisch an die nächste Wand.' : 'Danach tippst du auf die Stelle in der Karte. Maße, Drehung und Höhe stellst du im Steckbrief ein.'}</p>
         </div>
       </div>}
     </div>

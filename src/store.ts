@@ -3,7 +3,7 @@ import type { Sun } from './data/plants';
 import type { Horizon } from './logic/horizon';
 
 export type LatLng = [number, number];
-export type ObjKind = 'beet' | 'hochbeet' | 'topf' | 'glashaus' | 'baum' | 'strauch' | 'haus' | 'hecke' | 'kompost';
+export type ObjKind = 'beet' | 'hochbeet' | 'topf' | 'balkonkiste' | 'glashaus' | 'baum' | 'strauch' | 'haus' | 'huette' | 'hecke' | 'kompost';
 
 export interface Planting { id: string; plant: string; share: number }
 export interface LogEntry { date: string; text: string }
@@ -18,6 +18,7 @@ export interface GardenObject {
   angle: number;  // Drehung in Grad
   poly?: LatLng[]; // frei gezeichnete Form (ersetzt Rechteck)
   height?: number;
+  mount?: number;  // Anbringhöhe über dem Boden (Balkonkiste)
   sun?: Sun;
   sunManual?: boolean; // true = von Hand gewählt, sonst gilt der Wert der Sonnenkarte
   plantings?: Record<string, Planting[]>; // Jahr -> Bepflanzung
@@ -48,16 +49,18 @@ export interface State {
   prefs: { likes: string[]; dislikes: string[] };
 }
 
-export interface KindInfo { label: string; round: boolean; w: number; l: number; fill: string; plantable: boolean; height?: number; tree?: boolean }
+export interface KindInfo { label: string; round: boolean; w: number; l: number; fill: string; plantable: boolean; height?: number; tree?: boolean; container?: boolean; tap?: boolean; mount?: number }
 
 export const KINDS: Record<ObjKind, KindInfo> = {
   beet: { label: 'Beet', round: false, w: 1.2, l: 4, fill: '#7B5A3C', plantable: true },
   hochbeet: { label: 'Hochbeet', round: false, w: 0.8, l: 2, fill: '#9C6E42', plantable: true },
-  topf: { label: 'Topf', round: true, w: 0.4, l: 0.4, fill: '#C0743F', plantable: true },
+  topf: { label: 'Topf', round: true, w: 0.4, l: 0.4, fill: '#C0743F', plantable: true, container: true },
+  balkonkiste: { label: 'Balkonkiste', round: false, w: 0.2, l: 0.8, fill: '#B5653A', plantable: true, container: true, tap: true, mount: 1 },
   glashaus: { label: 'Glashaus', round: false, w: 2, l: 3, fill: '#9CC7D6', plantable: true, height: 2.2 },
   baum: { label: 'Obstbaum', round: true, w: 4, l: 4, fill: '#3F6A33', plantable: false, height: 4, tree: true },
   strauch: { label: 'Beerenstrauch', round: true, w: 1.2, l: 1.2, fill: '#5E8C3A', plantable: false, height: 1.5, tree: true },
   haus: { label: 'Haus', round: false, w: 8, l: 10, fill: '#A89F92', plantable: false, height: 7 },
+  huette: { label: 'Hütte / Schuppen', round: false, w: 2.5, l: 3, fill: '#8C6F55', plantable: false, height: 2.5 },
   hecke: { label: 'Hecke / Zaun', round: false, w: 0.8, l: 8, fill: '#2F5A2A', plantable: false, height: 2 },
   kompost: { label: 'Kompost', round: false, w: 1, l: 1, fill: '#5B4636', plantable: false }
 };
@@ -117,7 +120,7 @@ export function removeObject(id: string) {
 export function addObject(kind: ObjKind, center: LatLng, shape?: { poly: LatLng[]; w: number; l: number }): GardenObject {
   const k = KINDS[kind];
   const n = state.objects.filter((o) => o.kind === kind).length + 1;
-  const obj: GardenObject = { id: uid(), kind, name: `${k.label} ${n}`, center, w: shape?.w ?? k.w, l: shape?.l ?? k.l, angle: 0, poly: shape?.poly, height: k.height, sun: k.plantable ? 'voll' : undefined };
+  const obj: GardenObject = { id: uid(), kind, name: `${k.label} ${n}`, center, w: shape?.w ?? k.w, l: shape?.l ?? k.l, angle: 0, poly: shape?.poly, height: k.height, mount: k.mount, sun: k.plantable ? 'voll' : undefined };
   setState((s) => ({ ...s, objects: [...s.objects, obj] }));
   return obj;
 }

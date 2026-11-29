@@ -16,18 +16,18 @@ interface Caster { pts: XY[]; hLow: number; hHigh: number; opacity: (month: numb
 /** Laub: von Mai bis Oktober voll, im April und November halb, im Winter fast durchlässig */
 const leafOpacity = (m: number) => (m >= 5 && m <= 10 ? 1 : m === 4 || m === 11 ? 0.6 : 0.3);
 
-export function buildCasters(objects: GardenObject[], origin: LatLng, exclude?: string): Caster[] {
+export function buildCasters(objects: GardenObject[], origin: LatLng, exclude?: string, z = 0): Caster[] {
   const out: Caster[] = [];
   for (const o of objects) {
-    if (o.id === exclude || !o.height || o.height <= 0) continue;
+    if (o.id === exclude || !o.height || o.height <= z) continue; // niedriger als die Kiste: kein Schatten
     const k = KINDS[o.kind];
     if (k.round) {
       const c = toXY(origin, o.center), r = o.w / 2;
       const pts: XY[] = Array.from({ length: 12 }, (_, i) => [c[0] + r * Math.cos((i * Math.PI) / 6), c[1] + r * Math.sin((i * Math.PI) / 6)]);
-      out.push({ pts, hLow: k.tree ? o.height * 0.3 : 0, hHigh: o.height, opacity: k.tree ? leafOpacity : () => 1 });
+      out.push({ pts, hLow: Math.max(0, (k.tree ? o.height * 0.3 : 0) - z), hHigh: o.height - z, opacity: k.tree ? leafOpacity : () => 1 });
     } else {
       const pts = (o.poly ?? rectCorners(o)).map((p) => toXY(origin, p));
-      out.push({ pts, hLow: 0, hHigh: o.height, opacity: o.kind === 'glashaus' ? () => 0.3 : () => 1 });
+      out.push({ pts, hLow: 0, hHigh: o.height - z, opacity: o.kind === 'glashaus' ? () => 0.3 : () => 1 });
     }
   }
   return out;
@@ -124,7 +124,7 @@ export function bedSunHours(obj: GardenObject, objects: GardenObject[], horizon?
   if (KINDS[obj.kind].round) pts.push([0, 0]);
   else for (let x = Math.min(...xs) + 0.25; x < Math.max(...xs); x += 0.5) for (let y = Math.min(...ys) + 0.25; y < Math.max(...ys); y += 0.5) if (inPolygon(outline, x, y)) pts.push([x, y]);
   if (!pts.length) pts.push([0, 0]);
-  const casters = buildCasters(objects, origin, obj.id);
+  const casters = buildCasters(objects, origin, obj.id, obj.mount ?? 0);
   let sum = 0;
   for (const m of months) sum += sunHours(pts, casters, origin, m, horizon).reduce((a, b) => a + b, 0) / pts.length;
   return sum / months.length;

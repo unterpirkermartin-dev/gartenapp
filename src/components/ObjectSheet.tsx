@@ -3,7 +3,7 @@ import { KINDS, duplicateObject, plantingsOf, removeObject, rotateObject, setPla
 import { PLANTS, PLANT_BY_ID, SUN_LABEL, FEEDER_LABEL, familyColor, type Sun } from '../data/plants';
 import { TREES, TREE_BY_ID, TREE_FORMS } from '../data/trees';
 import { monthRange } from '../data/monthly';
-import { bedPlan, checkBed, planningContext, relation, suggestFor, timingText, type PlanItem } from '../logic/garden';
+import { bedPlan, checkBed, maxCrops, planningContext, relation, suggestFor, timingText, type PlanItem } from '../logic/garden';
 import { local, offset, polygonArea, polyPerp, rotatePts } from '../geo';
 import { effectiveSun, horizonFor, sunCategory } from '../logic/sun';
 
@@ -75,7 +75,7 @@ export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, open
     </div>
   );
 
-  if (view === 'add') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body"><PlantPicker list={list} onPick={(id) => { addPlant(id); setView('main'); }} pot={obj.kind === 'topf'} /></div></div>;
+  if (view === 'add') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body"><PlantPicker list={list} onPick={(id) => { addPlant(id); setView('main'); }} pot={!!k.container} /></div></div>;
   if (view === 'suggest') return <div className="sheet tall"><div className="grabber" />{head}<div className="sheet-body"><Suggestions state={state} obj={obj} year={year} onAdd={addPlant} onRemove={(id) => save(list.filter((p) => p.plant !== id))} onPlan={(items) => save([...list, ...items.filter((i) => !list.some((p) => p.plant === i.plant.id)).map((i) => ({ id: uid(), plant: i.plant.id, share: i.share }))])} /></div></div>;
 
   // Neben dem Original ablegen, quer zur Länge versetzt
@@ -180,6 +180,7 @@ export function ObjectSheet({ state, obj, onClose, onSelect, year, setYear, open
               <input id="angle" type="range" min={0} max={179} value={obj.angle} onChange={(e) => set({ angle: +e.target.value })} style={{ width: '100%', height: 32 }} />
             </div>
           </>}
+        {obj.mount !== undefined && <div className="row"><Num label="Anbringhöhe über dem Boden" value={obj.mount} min={0} onChange={(v) => set({ mount: v })} /></div>}
         <p className="small muted">Auf der Karte: grüner Griff ✥ verschiebt, blaue Griffe ändern die Größe{!k.round ? ', oranger Griff ⟳ dreht' : ''}. Mit „Karte zeigen“ klappst du den Steckbrief ein.</p>
 
         <div className="section-title">Tagebuch</div>
@@ -256,7 +257,7 @@ function Suggestions({ state, obj, year, onAdd, onRemove, onPlan }: { state: Sta
           </div>))}</div>
         <button className="btn primary" onClick={() => onPlan(plan)}>{own.length ? 'Ergänzung übernehmen' : 'Beetplan übernehmen'}</button>
       </>}
-      {plan.length === 0 && own.length > 0 && <p className="small muted">{own.length >= (obj.kind === 'topf' ? 2 : obj.l * obj.w < 2 ? 3 : 4) ? 'Das Beet ist mit diesen Kulturen gut gefüllt.' : 'Keine weitere Kultur passt gut zu allen, die schon drin sind.'}</p>}
+      {plan.length === 0 && own.length > 0 && <p className="small muted">{own.length >= maxCrops(obj) ? 'Das Beet ist mit diesen Kulturen gut gefüllt.' : 'Keine weitere Kultur passt gut zu allen, die schon drin sind.'}</p>}
     </div>
     {order.length === 0 && <div className="note info">Für diese Stelle und Zeit passt gerade nichts. Prüfe die Sonneneinstellung oder plane die nächste Saison.</div>}
     {order.length > 0 && <div className="section-title">Einzeln auswählen</div>}

@@ -67,7 +67,7 @@ export function timingText(p: Plant): string {
 export function suggestFor(state: State, obj: GardenObject, ctx = planningContext()): Suggestion[] {
   const { year, window } = ctx;
   const sun = effectiveSun(state, obj).sun;
-  const isPot = obj.kind === 'topf';
+  const isPot = !!KINDS[obj.kind].container;
   const prev = plantingsOf(obj, year - 1).map((p) => PLANT_BY_ID[p.plant]).filter(Boolean);
   const prev2 = plantingsOf(obj, year - 2).map((p) => PLANT_BY_ID[p.plant]).filter(Boolean);
   const own = plantingsOf(obj, year).map((p) => p.plant);
@@ -114,12 +114,15 @@ export function suggestFor(state: State, obj: GardenObject, ctx = planningContex
   return out.sort((a, b) => b.score - a.score);
 }
 
+/** Wie viele Kulturen sinnvoll in ein Beet passen */
+export const maxCrops = (obj: GardenObject) => (obj.kind === 'topf' ? 2 : obj.l * obj.w < 2 ? 3 : 4);
+
 export interface PlanItem { plant: Plant; share: number; why: string }
 
 /** Beetplan: baut auf dem auf, was schon im Beet steht. Leeres Beet: Hauptkultur plus Partner aus anderen Familien. */
 export function bedPlan(state: State, obj: GardenObject, ctx = planningContext()): PlanItem[] {
   const existing = plantingsOf(obj, ctx.year).map((p) => PLANT_BY_ID[p.plant]).filter(Boolean);
-  const maxItems = obj.kind === 'topf' ? 2 : obj.l * obj.w < 2 ? 3 : 4;
+  const maxItems = maxCrops(obj);
   if (existing.length >= maxItems) return [];
   const sug = suggestFor(state, obj, ctx).filter((s) => s.score > -1 && !s.plant.perennial);
   const chosen: Plant[] = [...existing];
@@ -160,7 +163,7 @@ export function tasksForMonth(state: State, month: number, year: number): Task[]
       const list = plantingsOf(o, year);
       if (list.length === 0) {
         if (month >= 3 && month <= 8) out.push({ id: `${o.id}:leer:${year}-${month}`, title: `${o.name} ist leer`, detail: 'Schau dir die Vorschläge an, was jetzt hier wachsen kann.', objectId: o.id, group: 'beet', action: 'suggest' });
-        if ((month === 10 || month === 11) && o.kind !== 'topf' && o.kind !== 'glashaus') out.push({ id: `${o.id}:mulch:${year}`, title: `${o.name} mulchen`, detail: 'Leeren Boden über den Winter mit Laub, Stroh oder Kompost abdecken.', objectId: o.id, group: 'beet' });
+        if ((month === 10 || month === 11) && !KINDS[o.kind].container && o.kind !== 'glashaus') out.push({ id: `${o.id}:mulch:${year}`, title: `${o.name} mulchen`, detail: 'Leeren Boden über den Winter mit Laub, Stroh oder Kompost abdecken.', objectId: o.id, group: 'beet' });
       }
       for (const pl of list) {
         const p = PLANT_BY_ID[pl.plant];

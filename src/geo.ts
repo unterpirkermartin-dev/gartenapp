@@ -125,3 +125,27 @@ export function polyPerp(pts: LatLng[]): [number, number] {
   const o = pts[0], [ax, ay] = mainAxis(pts.map((p) => toXY(o, p)));
   return [-ay, ax];
 }
+
+const WALL_KINDS = ['haus', 'huette', 'glashaus', 'hecke'];
+/** Balkonkiste an die nächste Wand (bis 2,5 m entfernt) anlegen: Lage außen an der Wand und passende Drehung */
+export function snapToWall(objects: GardenObject[], p: LatLng, depth: number): { center: LatLng; angle: number } | null {
+  let best: { d: number; center: LatLng; angle: number } | null = null;
+  for (const o of objects) {
+    if (!WALL_KINDS.includes(o.kind)) continue;
+    const pts = (o.poly ?? rectCorners(o)).map((q) => toXY(p, q));
+    const c: XY = [pts.reduce((a, q) => a + q[0], 0) / pts.length, pts.reduce((a, q) => a + q[1], 0) / pts.length];
+    pts.forEach((a, i) => {
+      const b = pts[(i + 1) % pts.length], ex = b[0] - a[0], ey = b[1] - a[1], len = Math.hypot(ex, ey);
+      if (len < 0.1) return;
+      const t = Math.max(0, Math.min(1, (-a[0] * ex - a[1] * ey) / (len * len)));
+      const q: XY = [a[0] + t * ex, a[1] + t * ey], d = Math.hypot(q[0], q[1]);
+      if (d > 2.5 || (best && d >= best.d)) return;
+      let nx = -ey / len, ny = ex / len;
+      if (nx * (q[0] - c[0]) + ny * (q[1] - c[1]) < 0) { nx = -nx; ny = -ny; } // nach außen
+      const off = depth / 2 + 0.02;
+      const angle = ((((Math.atan2(ex, ey) * 180) / Math.PI) % 180) + 180) % 180;
+      best = { d, center: toLL(p, [q[0] + nx * off, q[1] + ny * off]), angle: Math.round(angle) };
+    });
+  }
+  return best ? { center: (best as { center: LatLng }).center, angle: (best as { angle: number }).angle } : null;
+}
